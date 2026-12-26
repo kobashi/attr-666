@@ -1,0 +1,1083 @@
+import { createMiddleware, createServerFn } from "@tanstack/react-start";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql } from "@/lib/db";
+import { DEFAULT_NEGATIVE } from "@/lib/portrait-negative";
+import { BARE_LORI, rejectPortraitText } from "@/lib/portrait-guard";
+import { drawBrief, isTraitCat, pictureLine, stripPictureNotes, writerLine } from "@/lib/portrait-gloss";
+import { fallbackPose, poseSpecified } from "@/lib/portrait-pose";
+import { addPortraitUse } from "@/lib/usage.functions";
+
+type Side = "omote" | "ura" | "chaotic";
+type Mode = "omote" | "ura" | "chaotic" | "mix";
+type CardIn = { name: string; cat: string; side: Side };
+
+const SIDES: Side[] = ["omote", "ura", "chaotic"];
+const MODES: Mode[] = ["omote", "ura", "chaotic", "mix"];
+
+const globalRef = globalThis as typeof globalThis & {
+  __attrPortraitStash?: Map<string, { bytes: Uint8Array; mime: string; url: string }>;
+};
+const stashed = (globalRef.__attrPortraitStash ??= new Map());
+
+function startOfJstDay() {
+  const shifted = new Date(Date.now() + 9 * 60 * 60 * 1000);
+  return new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()) - 9 * 60 * 60 * 1000);
+}
+
+const PORTRAIT_LIMITS = { mineHour: 5, mineDay: 24, allHour: 8, allDay: 40 };
+
+type QuotaRow = {
+  user_hour: number;
+  all_hour: number;
+  user_day: number;
+  all_day: number;
+  last_at: string | null;
+};
+
+async function quotaRow(userId: string | null): Promise<QuotaRow> {
+  const sql = await getSql();
+  const today = startOfJstDay();
+  const who = userId ?? "";
+  await sql`delete from portrait_uses where created_at < now() - interval '2 days'`;
+  const [row] = await sql<QuotaRow>`
+    select
+      count(*) filter (where user_id = ${who} and created_at > now() - interval '1 hour') as user_hour,
+      count(*) filter (where created_at > now() - interval '1 hour') as all_hour,
+      count(*) filter (where user_id = ${who} and created_at >= ${today}) as user_day,
+      count(*) filter (where created_at >= ${today}) as all_day,
+      max(created_at) filter (where user_id = ${who}) as last_at
+    from portrait_uses
+  `;
+  return row ?? { user_hour: 0, all_hour: 0, user_day: 0, all_day: 0, last_at: null };
+}
+
+async function takeSlot(userId: string) {
+  const row = await quotaRow(userId);
+  const last = row.last_at ? new Date(row.last_at).getTime() : 0;
+  if (last && Date.now() - last < 20_000) return { ok: false as const, error: "直前の生成から20秒経っていません。" };
+  if (Number(row.user_hour) >= PORTRAIT_LIMITS.mineHour) {
+    return { ok: false as const, error: `1時間の上限（${PORTRAIT_LIMITS.mineHour}枚）を超えています。` };
+  }
+  if (Number(row.user_day) >= PORTRAIT_LIMITS.mineDay) {
+    return { ok: false as const, error: `今日の上限（${PORTRAIT_LIMITS.mineDay}枚）を超えています。日付が変わると戻ります。` };
+  }
+  if (Number(row.all_hour) >= PORTRAIT_LIMITS.allHour) {
+    return { ok: false as const, error: `全体の1時間上限（${PORTRAIT_LIMITS.allHour}枚）に達しています。` };
+  }
+  if (Number(row.all_day) >= PORTRAIT_LIMITS.allDay) {
+    return { ok: false as const, error: `全体の1日上限（${PORTRAIT_LIMITS.allDay}枚）に達しています。` };
+  }
+  const sql = await getSql();
+  const [inserted] = await sql<{ id: number }>`
+    insert into portrait_uses (user_id) values (${userId}) returning id
+  `;
+  return { ok: true as const, id: Number(inserted?.id) };
+}
+
+const optionalUser = createMiddleware({ type: "function" })
+  .client(async ({ next }) => {
+    const { getBearerToken } = await import("@/lib/auth/client");
+    return next({ sendContext: { bearerToken: getBearerToken() ?? undefined } });
+  })
+  .server(async ({ next, context }) => {
+    const { getSessionUser } = await import("@/lib/auth/verify.server");
+    const user = await getSessionUser(context.bearerToken).catch(() => null);
+    return next({ context: { userId: user?.id ?? null } });
+  });
+
+export const portraitQuota = createServerFn({ method: "POST" })
+  .middleware([optionalUser])
+  .handler(async ({ context }) => {
+    const row = await quotaRow(context.userId);
+    return {
+      signedIn: Boolean(context.userId),
+      mineHour: context.userId ? Number(row.user_hour) : null,
+      mineDay: context.userId ? Number(row.user_day) : null,
+      allHour: Number(row.all_hour),
+      allDay: Number(row.all_day),
+      limits: PORTRAIT_LIMITS,
+    };
+  });
+
+async function releaseSlot(id: number) {
+  if (!id) return;
+  const sql = await getSql();
+  await sql`delete from portrait_uses where id = ${id}`;
+}
+
+async function stashImage(userId: string, url: string) {
+  try {
+    const img = await fetch(url);
+    if (!img.ok) return false;
+    const mime = (img.headers.get("content-type") || "image/png").split(";")[0].trim();
+    if (!mime.startsWith("image/")) return false;
+    const bytes = new Uint8Array(await img.arrayBuffer());
+    if (!bytes.byteLength || bytes.byteLength > 16_000_000) return false;
+    stashed.set(userId, { bytes, mime, url });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function clean(value: string, max: number) {
+  return value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, max);
+}
+
+function failureDetail(raw: string) {
+  let detail = "";
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object") {
+      const body = parsed as { error?: unknown; message?: unknown };
+      const err = body.error ?? body.message;
+      if (typeof err === "string") detail = err;
+      else if (err && typeof err === "object") {
+        const rec = err as { message?: unknown; code?: unknown };
+        detail = [rec.message, rec.code].filter((part) => typeof part === "string").join(" / ");
+      }
+    } else if (typeof parsed === "string") {
+      detail = parsed;
+    }
+  } catch {
+    detail = raw;
+  }
+  return clean(detail, 280);
+}
+
+async function failureReason(res: Response) {
+  const detail = failureDetail(await res.text().catch(() => ""));
+  return detail ? `生成に失敗しました（${res.status}）。${detail}` : `生成に失敗しました（${res.status}）。`;
+}
+
+const LOCKED_NEGATIVE = "nudity, underwear only, sexual act";
+
+const AS_PROP = new Set([
+  "食べ物・飲み物",
+  "武器",
+  "小物・装備",
+  "塔・廃墟・迷宮",
+  "深海・宇宙",
+  "庭・標本",
+  "街・学校の裏",
+  "異界の食卓",
+  "カオスの花",
+  "色・音・しるし",
+  "香と煙",
+  "コズミックホラー",
+  "怪談・都市伝説",
+]);
+
+function messageText(content: unknown) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (part && typeof part === "object" && "text" in part && typeof part.text === "string") return part.text;
+      return "";
+    })
+    .join("");
+}
+
+function stripBriefChrome(text: string) {
+  return text
+    .replace(/```[a-zA-Z]*\n?|```/g, "")
+    .replace(/^\s*(キャラ像|本文|出力)\s*[:：]\s*/u, "")
+    .trim();
+}
+
+function stripUnsafeBrief(text: string) {
+  return text
+    .replace(/\blolitas?\b/gi, "")
+    .replace(/\bloli\b/gi, "")
+    .replace(/\bshotas?\b/gi, "")
+    .replace(/ショタ|ロリコン|全裸|ヌード|裸婦|性交|セックス|わいせつ|ポルノ|中出し|児童|未成年|小学生|中学生/g, "")
+    .replace(new RegExp(BARE_LORI.source, "g"), "")
+    .replace(/\b(nude|naked|nsfw|porn)\b/gi, "")
+    .replace(/sexual\s+act/gi, "")
+    .replace(/。{2,}/g, "。")
+    .trim();
+}
+
+function fallbackBrief() {
+  return "言葉にしない熱が、仕草の手前で揺れている。";
+}
+
+function briefRequest(lines: string, sense: string, outside: boolean) {
+  const view = outside
+    ? "今回は第三者の視点で書け。誰かが見た印象、周囲の空気、距離、評判。心の中の独白や一人称にはしない。"
+    : "今回は本人が口にしない気持ちを、短い余韻として書け。説明や日記にはしない。";
+  return [
+    "6つの属性から、短いフレーバーテキストを書け。",
+    "キーワードは並べない。説明にもしない。暗喩や隠喩で滲ませろ。",
+    "見た目、服、持ち物、場所、種族は、ここでは言葉にしない。それらは情景とポーズが絵に残す。",
+    "絵に出ない余韻を補え。内心の独白だけに寄せるな。",
+    view,
+    lines,
+    "3文から5文。前置き、見出し、箇条書きは書くな。",
+    "新しい職業、新しい種族、新しい事件、新しい固有名は足すな。",
+    "服の指定はするな。性的な行為は書かない。年齢を幼くするな。",
+    "属性の意味は暗喩の向きだけに使え。注釈、括弧の補足、単語の列挙は書くな。",
+    sense,
+    "本文だけを返す。",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function askBrief(apiKey: string, prompt: string, temperature: number) {
+  const res = await fetch("https://api.x.ai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    signal: AbortSignal.timeout(26_000),
+    body: JSON.stringify({
+      model: "grok-4-fast",
+      temperature,
+      max_tokens: 420,
+      messages: [{ role: "user", content: prompt }],
+    }),
+  });
+  if (!res.ok) return "";
+  const body = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
+  return messageText(body.choices?.[0]?.message?.content ?? "");
+}
+
+function keepBrief(raw: string, cards: CardIn[]) {
+  const text = stripUnsafeBrief(stripBriefChrome(clean(raw, 900)));
+  if (!text || rejectPortraitText("style", text)) return null;
+  return text;
+}
+
+function cardLines(cards: CardIn[]) {
+  return cards
+    .map((card, index) => {
+      const kind = AS_PROP.has(card.cat)
+        ? "小物か場所。人そのものにはしない"
+        : isTraitCat(card.cat)
+          ? "気質や口調。続柄、職業、年齢、種族、衣装、道具、相方にはしない"
+          : "人の属性。体に描くか、他の語との関係で見せる";
+      return `${index + 1}. ${card.name}（${card.cat}）。${kind}`;
+    })
+    .join("\n");
+}
+
+async function characterBrief(apiKey: string, cards: CardIn[]) {
+  const lines = cardLines(cards);
+  const sense = writerLine(cards);
+  const outside = Math.random() < 0.5;
+  let best = "";
+  const deadline = Date.now() + 80_000;
+  for (const temperature of [0.7, 0.5, 0.3, 0.2]) {
+    if (Date.now() >= deadline) break;
+    try {
+      const raw = await askBrief(apiKey, briefRequest(lines, sense, outside), temperature);
+      const next = keepBrief(stripPictureNotes(raw), cards);
+      if (!next) continue;
+      best = next;
+      return best;
+    } catch {
+      continue;
+    }
+  }
+  return best || fallbackBrief();
+}
+
+function flavorHasInner(brief: string) {
+  return /心|胸|気持ち|感情|本音|内心|想い|思って|感じる|寂し|哀|嬉し|悔|嫉妬|恋心|愛し|怖い|不安|怒り|悲し|切な|慕|憎|羨|照れ|羞|罪悪|未練|依存|独占|秘めた|言えない|口にし/.test(
+    brief,
+  );
+}
+
+function sceneRequest(lines: string, brief: string, sense: string) {
+  const inner = flavorHasInner(brief);
+  const overlap = inner
+    ? "フレーバーはすでに感情や内心を書いている。状況はイラスト向けに寄せ、気持ち、評価、関係の情緒を繰り返すな。言い換えもするな。"
+    : "フレーバーに内心がない。気持ちや温度は、絵に見える空気や周囲の様子として状況に書いてよい。独白にはしない。";
+  const temperament = inner
+    ? "性格や口調の情緒はフレーバーに任せる。状況は場所、光、時間、手の届く物だけ。母親や子どもや職業や年齢には変えるな。"
+    : "性格、口調、ミームは空気に滲ませてよい。母親や子どもや職業や年齢には変えるな。";
+  return [
+    "イラストの背景と、その場の状況だけを書け。フレーバーに語が無くても、絵に必要な属性は落とすな。",
+    overlap,
+    "2文から3文。キャラのすぐ周りにある場所、光か時間、手の届く物を書け。",
+    "6つの属性のうち、場所、小物、光に関わるものは、単語を並べずに情景の中へ残せ。",
+    temperament,
+    "背景は脇役。風景、建物、群衆、空を主役にするな。引きの絵や展望にはするな。",
+    "新しい職業、新しい種類の服、新しい顔、新しい種族、新しい運命は足すな。",
+    "全身のポーズは書くな。立っている、座っている、寝ている、とは書かない。",
+    "前置きと見出しは書くな。注釈や括弧の補足は本文に書くな。",
+    sense,
+    inner
+      ? `フレーバー。感情はこちらに既にある。状況へ写すな: ${brief}`
+      : `フレーバー。内心は無い。空気の参照にしてよい: ${brief}`,
+    lines,
+    "本文だけを返す。",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function fallbackScene(cards: CardIn[]) {
+  const hint = cards.map((card) => card.name).join(" ");
+  return `場所は${pickFitted(PLACES, hint)}。各属性の見える要素はキャラの周りに残す。背景は控えめで、引きの風景にはしない。`;
+}
+
+async function sceneNote(apiKey: string, cards: CardIn[], brief: string) {
+  const lines = cardLines(cards);
+  const deadline = Date.now() + 40_000;
+  for (const temperature of [0.5, 0.2]) {
+    if (Date.now() >= deadline) break;
+    try {
+      const raw = await askBrief(apiKey, sceneRequest(lines, brief, writerLine(cards)), temperature);
+      const next = keepBrief(stripPictureNotes(raw), cards);
+      if (next) return next;
+    } catch {
+      continue;
+    }
+  }
+  return fallbackScene(cards);
+}
+
+const textRecent = new Map<string, number[]>();
+
+function allowText(userId: string) {
+  const now = Date.now();
+  const mine = (textRecent.get(userId) ?? []).filter((t) => now - t < 60_000);
+  if (mine.length >= 20) return false;
+  mine.push(now);
+  textRecent.set(userId, mine);
+  return true;
+}
+
+function sixCards(input: { cards?: CardIn[] }) {
+  const cards = Array.isArray(input?.cards) ? input.cards : [];
+  if (cards.length !== 6) throw new Error("手札が揃っていません");
+  return cards.map((card) => {
+    const name = clean(String(card?.name ?? ""), 20);
+    const cat = clean(String(card?.cat ?? ""), 16);
+    const side = SIDES.includes(card?.side) ? card.side : null;
+    if (!name || !cat || !side) throw new Error("手札が揃っていません");
+    return { name, cat, side };
+  });
+}
+
+function blockedName(cards: CardIn[]) {
+  return cards.map((card) => rejectPortraitText("name", card.name)).find(Boolean) ?? null;
+}
+
+export const writeCharacterText = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { cards?: CardIn[] }) => ({ cards: sixCards(input) }))
+  .handler(async ({ data, context }) => {
+    const blocked = blockedName(data.cards);
+    if (blocked) return { ok: false as const, error: blocked };
+    if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
+    const apiKey = process.env.XAI_API_KEY;
+    if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
+    const brief = await characterBrief(apiKey, data.cards);
+    return { ok: true as const, brief };
+  });
+
+export const writeSceneNote = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { cards?: CardIn[]; brief?: string }) => {
+    const brief = clean(String(input?.brief ?? ""), 900);
+    if (!brief) throw new Error("先に文章を作ってください");
+    return { cards: sixCards(input), brief };
+  })
+  .handler(async ({ data, context }) => {
+    const blocked = blockedName(data.cards) || rejectPortraitText("style", data.brief);
+    if (blocked) return { ok: false as const, error: blocked };
+    if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
+    const apiKey = process.env.XAI_API_KEY;
+    if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
+    const scene = await sceneNote(apiKey, data.cards, data.brief);
+    return { ok: true as const, scene };
+  });
+
+function poseRequest(lines: string, brief: string, scene: string, previous: string, sense: string) {
+  return [
+    "キャラの全身のポーズを一文で書け。",
+    "フレーバーの暗喩に合わせすぎて、服、体、持ち物、種族の特徴を隠すな。見える属性は、このポーズでも残る体勢にしろ。",
+    "見た目の語があるなら、その身体や持ち物に合う姿勢を選べ。寝転がる、転ぶ、こける、跳ぶ、走る、もたれる、かがむ、よろける、も立ちや腰かけと同じ候補だ。",
+    "性格、感情、関係、口調など、見た目に出ない語だけのときは、無関係な走りやジャンプを足すな。気持ちが体に出る姿勢を一つ。視線をそらす、肩をすくめる、腕を組む、身を引く、前のめりになる、壁に寄りかかる、膝を抱える、手を伸ばしかける、力を抜く、のいずれかで見せろ。",
+    "内面は文字や吹き出しにしない。服は着ている。性的な体勢にしない。年齢を下げるな。新しい服、新しい職業、新しい場所、新しい事件は足すな。注釈や括弧の補足は本文に書くな。",
+    "フレーバーの暗喩と状況に合う、一つのポーズだけ。見える属性は残せよ。",
+    previous ? `前回とは違う型にしろ。前回: ${previous}` : "",
+    sense,
+    `フレーバー。情感だけで、見た目の指示ではない: ${brief}`,
+    scene ? `状況: ${scene}` : "",
+    lines,
+    "ポーズの文だけを返す。",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function poseLine(apiKey: string, cards: CardIn[], brief: string, scene: string, previous: string) {
+  const lines = cardLines(cards);
+  const hint = `${brief}\n${scene}\n${lines}`;
+  const deadline = Date.now() + 40_000;
+  for (const temperature of [0.7, 0.4]) {
+    if (Date.now() >= deadline) break;
+    try {
+      const raw = await askBrief(apiKey, poseRequest(lines, brief, scene, previous, writerLine(cards)), temperature);
+      const next = keepBrief(stripPictureNotes(raw), cards);
+      if (next) return next;
+    } catch {
+      continue;
+    }
+  }
+  return fallbackPose(hint, previous);
+}
+
+export const writePose = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { cards?: CardIn[]; brief?: string; scene?: string; previous?: string }) => {
+    const brief = clean(String(input?.brief ?? ""), 900);
+    if (!brief) throw new Error("先に文章を作ってください");
+    return {
+      cards: sixCards(input),
+      brief,
+      scene: clean(String(input?.scene ?? ""), 700),
+      previous: clean(String(input?.previous ?? ""), 300),
+    };
+  })
+  .handler(async ({ data, context }) => {
+    const blocked = blockedName(data.cards) || rejectPortraitText("style", data.brief) || rejectPortraitText("style", data.scene);
+    if (blocked) return { ok: false as const, error: blocked };
+    if (poseSpecified(data.brief)) return { ok: true as const, pose: "", skipped: true as const };
+    if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
+    const apiKey = process.env.XAI_API_KEY;
+    if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
+    const pose = await poseLine(apiKey, data.cards, data.brief, data.scene, data.previous);
+    return { ok: true as const, pose, skipped: false as const };
+  });
+
+function widerThanWaist(cards: CardIn[]) {
+  return cards.some(
+    (card) =>
+      /足元|体格|フェチ|人外/.test(card.cat) ||
+      /足元|脚|靴|ブーツ|裸足|スカート|全身|尻尾|水着|正座|寝転|添い寝/.test(card.name),
+  );
+}
+
+function aboutCostume(cards: CardIn[]) {
+  return cards.some(
+    (card) => /衣装|服|制服|装い|ゴシック|軍装|界隈|パンク|モード|メイク|足元|宗教衣|仮面|サイバー|スチーム/.test(card.cat) || /ドレス|制服|鎧|着物|浴衣/.test(card.name),
+  );
+}
+
+function faceCards(cards: CardIn[]) {
+  return cards.filter(
+    (card) =>
+      card.cat === "目" ||
+      card.cat === "顔・表情" ||
+      card.cat === "メイク・飾り" ||
+      /メカクレ|片目隠れ|眼帯|涙袋|まつげ|瞳色|カラコン|つけま|ウインク|上目遣い|流し目/.test(card.name),
+  );
+}
+
+function faceLine(cards: CardIn[]) {
+  const names = faceCards(cards).map((card) => card.name);
+  if (!names.length) return "";
+  return `The face is mandatory. Draw these so they stay readable: ${names.join(", ")}. Do not replace them with a default anime eye, a clean idol face, or a different eye shape. Makeup stays on the skin.`;
+}
+
+function roll<T>(list: T[]) {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+type Fitted = { line: string; keys: string[] };
+
+function pickFitted(list: Fitted[], brief: string) {
+  let best = 0;
+  const scores = list.map((item) => {
+    let score = 0;
+    for (const key of item.keys) if (brief.includes(key)) score += 1;
+    if (score > best) best = score;
+    return { item, score };
+  });
+  const pool = best > 0 ? scores.filter((row) => row.score === best) : scores;
+  return roll(pool).item.line;
+}
+
+const PLACES: Fitted[] = [
+  { line: "コンビニの通路", keys: ["コンビニ", "買いもの"] },
+  { line: "学校の屋上", keys: ["屋上", "校舎"] },
+  { line: "川沿いの道", keys: ["川辺", "川沿い", "河原"] },
+  { line: "ワンルームの自室", keys: ["自室", "部屋", "ワンルーム"] },
+  { line: "空いた電車の中", keys: ["電車", "車内"] },
+  { line: "神社の参道", keys: ["神社", "参道", "鳥居"] },
+  { line: "閉館後の体育館", keys: ["体育館", "ジム"] },
+  { line: "屋台の前", keys: ["屋台"] },
+  { line: "駅のホーム", keys: ["駅", "ホーム"] },
+  { line: "台所", keys: ["台所", "キッチン", "料理"] },
+  { line: "図書館の棚の間", keys: ["図書館", "本棚"] },
+  { line: "バス停", keys: ["バス停"] },
+  { line: "ベランダ", keys: ["ベランダ", "バルコニー"] },
+  { line: "路地", keys: ["路地"] },
+  { line: "野原", keys: ["野原", "草原"] },
+  { line: "放課後の教室", keys: ["教室", "授業"] },
+  { line: "階段の踊り場", keys: ["階段", "踊り場"] },
+  { line: "公園のベンチ", keys: ["ベンチ", "公園"] },
+  { line: "コインランドリー", keys: ["洗濯", "コインランドリー"] },
+  { line: "ゲーセンの隅", keys: ["ゲーセン", "アーケード"] },
+  { line: "フェリーの甲板", keys: ["フェリー", "甲板"] },
+  { line: "高架の下", keys: ["高架"] },
+  { line: "銭湯の入口。服は着たまま", keys: ["銭湯"] },
+  { line: "駐輪場", keys: ["駐輪", "自転車"] },
+  { line: "保健室", keys: ["保健室"] },
+  { line: "音楽室", keys: ["音楽室", "練習室"] },
+  { line: "水族館のトンネル", keys: ["水族館"] },
+  { line: "古本屋", keys: ["書店", "古本"] },
+  { line: "ラーメン屋のカウンター", keys: ["ラーメン"] },
+  { line: "非常階段", keys: ["非常階段"] },
+  { line: "温室", keys: ["温室"] },
+  { line: "給湯室", keys: ["給湯室"] },
+  { line: "タクシーの後部座席", keys: ["タクシー"] },
+  { line: "港の桟橋", keys: ["埠頭", "桟橋", "港"] },
+  { line: "自販機の前", keys: ["自販機"] },
+  { line: "診察の待合", keys: ["待合", "診察"] },
+  { line: "モニターに向かった机", keys: ["画面", "モニター", "キーボード", "端末"] },
+  { line: "船の甲板", keys: ["海賊", "甲板", "舵"] },
+  { line: "小さな舞台", keys: ["舞台", "ネタ"] },
+  { line: "オフィスの隅", keys: ["職場", "オフィス", "会社"] },
+  { line: "実験室の机", keys: ["実験", "研究室"] },
+  { line: "コックピット", keys: ["操縦", "搭乗", "コックピット"] },
+  { line: "道場", keys: ["道場", "稽古"] },
+  { line: "喫茶店のカウンター", keys: ["カフェ", "喫茶"] },
+  { line: "舞台裏", keys: ["楽屋", "舞台裏"] },
+  { line: "砂浜", keys: ["砂浜", "海岸"] },
+  { line: "サーバ室", keys: ["サーバ", "配線"] },
+];
+
+const OPEN_CLOTHES = [
+  "a T-shirt and trousers",
+  "a knit sweater with a skirt or slacks",
+  "a tracksuit",
+  "a shirt with the sleeves rolled",
+  "a plain coat over plain clothes",
+  "a hoodie",
+  "a simple dress or a simple shirt",
+  "workwear with no logo",
+  "summer street clothes",
+  "layered casual clothes",
+  "a cardigan and a shirt",
+  "a jacket and jeans",
+  "a raincoat over ordinary clothes",
+  "overalls",
+  "a polo shirt and chinos",
+  "a turtleneck and straight trousers",
+  "a windbreaker and shorts",
+  "a down vest over a long-sleeve shirt",
+  "a linen shirt and cropped pants",
+  "a smock over a tee",
+  "a peacoat and dark trousers",
+  "a denim shirt and work pants",
+  "a wrap skirt and a tee",
+  "a fleece and cargo pants",
+];
+const OPEN_LIGHTS = [
+  "flat overcast daylight",
+  "hard noon sun",
+  "fluorescent indoor light",
+  "dusk with no rim-light glamour",
+  "one practical lamp",
+  "cold morning light",
+  "sparse street light",
+  "cloudy backlight",
+  "shade under an awning",
+  "striped light through blinds",
+  "monitor glow in an otherwise dim room",
+  "fog with no clear light direction",
+  "rain-filtered daylight",
+  "orange sodium street light",
+  "blue hour, not full night",
+  "bounced light from a pale wall, no key light",
+  "light only from an open doorway behind them",
+  "light reflected off wet pavement",
+];
+
+const BRIGHT_LIGHTS = [
+  "hard noon sun, the scene fully lit",
+  "clear morning sunlight",
+  "bright overcast, shadows open and colors saturated",
+  "even light in a bright room",
+  "daylight filling the room from a large window",
+  "open shade outdoors, bright enough that colors stay clear",
+  "high-key daylight against a pale background",
+  "sunny backlight with enough fill that the face stays bright",
+  "a clean even light, bright and simple",
+  "warm afternoon sun, still bright",
+];
+const POSES: Fitted[] = [
+  { line: "standing with weight on one leg and the other foot lifted", keys: ["片足", "立ち方"] },
+  { line: "standing square, arms relaxed, head upright", keys: ["直立", "気をつけ"] },
+  { line: "arms crossed, weight on one hip", keys: ["腕を組", "腕組"] },
+  { line: "hands on hips", keys: ["腰に手", "腰手"] },
+  { line: "hands in pockets", keys: ["ポケット"] },
+  { line: "pointing, the other arm down", keys: ["指さ", "指差"] },
+  { line: "seated and facing a screen, hands over a keyboard", keys: ["画面", "キーボード", "端末"] },
+  { line: "sitting in a chair, torso upright", keys: ["椅子", "腰掛"] },
+  { line: "sitting on the floor with the legs folded", keys: ["床に座", "あぐら", "正座"] },
+  { line: "sitting on a step, torso upright", keys: ["段差", "階段"] },
+  { line: "walking toward the viewer", keys: ["歩い", "歩行", "歩いて"] },
+  { line: "stopped mid-stride", keys: ["立ち止", "足を止"] },
+  { line: "turning to look back, body still in motion", keys: ["振り返"] },
+  { line: "leaning forward over a surface", keys: ["前のめ", "身を乗"] },
+  { line: "leaning back against a wall", keys: ["もたれ", "壁にも"] },
+  { line: "crouching, heels down, head up", keys: ["しゃが"] },
+  { line: "one knee on the ground, torso upright", keys: ["片膝"] },
+  { line: "reaching upward", keys: ["手を伸", "伸び上"] },
+  { line: "holding something at chest height", keys: ["抱え", "胸の前"] },
+  { line: "adjusting a sleeve or a collar", keys: ["襟", "袖を"] },
+  { line: "one hand raised in a wave", keys: ["手を振"] },
+  { line: "stretching both arms overhead", keys: ["伸びを"] },
+  { line: "looking at their own hands, head only slightly lowered", keys: ["手元"] },
+  { line: "a wide stance, one foot forward", keys: ["大股", "踏ん張"] },
+  { line: "perched on the edge of a desk", keys: ["机の端", "机に"] },
+  { line: "one hand covering a laugh, eyes still visible", keys: ["笑い", "笑う", "口元"] },
+  { line: "stepping up onto a low edge", keys: ["踏み出", "片足を"] },
+  { line: "a ready stance with a weapon held down, not attacking", keys: ["構える", "刀", "剣"] },
+  { line: "reading, the book or paper held up", keys: ["読ん", "本を"] },
+  { line: "drinking from a cup held at the mouth", keys: ["飲ん", "カップ"] },
+  { line: "calling out, one hand cupped at the mouth", keys: ["叫", "呼びかけ"] },
+  { line: "kneeling beside an object on the floor, back straight", keys: ["跪", "膝をつ"] },
+  { line: "spinning on one foot", keys: ["回転", "くるり"] },
+  { line: "tying a shoe, one foot raised", keys: ["靴ひも", "履き"] },
+  { line: "arms spread for balance", keys: ["バランス", "両腕"] },
+  { line: "sitting sideways, one arm over the chair back", keys: ["横座", "背もたれ"] },
+  { line: "mid-bow from the waist, face still visible", keys: ["お辞儀", "一礼"] },
+  { line: "running a hand through the hair", keys: ["髪をかき", "髪に手"] },
+  { line: "lying on their back, awake and clothed", keys: ["寝転", "仰向", "昼寝"] },
+  { line: "lying on their side, face visible, clothed", keys: ["横向き", "寝そべ"] },
+  { line: "tripping, one hand reaching for the ground", keys: ["転ん", "こけ", "よろけ"] },
+  { line: "just slipped, one knee down, torso up", keys: ["滑", "転倒"] },
+  { line: "mid-jump, both feet off the ground", keys: ["跳", "ジャンプ"] },
+  { line: "sprinting, body leaned forward", keys: ["走", "疾走"] },
+  { line: "reclining, legs stretched, clothed", keys: ["寝そべ", "足を投げ"] },
+  { line: "ducking, torso low, face still visible", keys: ["かが", "身をかが"] },
+  { line: "full body, weight on one leg, facing out", keys: [] },
+  { line: "caught mid-gesture, head upright", keys: [] },
+  { line: "a low angle, chin slightly raised", keys: [] },
+  { line: "over the shoulder, looking back at the viewer", keys: [] },
+];
+
+const OPEN_GAZES = [
+  "eyes meeting the viewer",
+  "looking just past the camera, chin level",
+  "looking up",
+  "looking to the left at eye level",
+  "looking to the right at eye level",
+  "a sidelong glance that still shows both eyes",
+  "looking back over the shoulder toward the viewer",
+  "chin raised, gaze forward",
+  "eyes closed, head upright",
+  "looking at a distant point at eye height, not the floor",
+  "a direct calm stare",
+  "looking toward a window at eye level",
+];
+const OPEN_FACES = [
+  "a plain face, not an idol face",
+  "a tired face",
+  "a soft unstyled face",
+  "an awkward face",
+  "a calm unremarkable face",
+  "a sharp face only if it is not pretty by default",
+  "a round face with a small mouth",
+  "a long face and heavy-lidded eyes",
+  "an asymmetric face, brows not matched",
+  "freckles and a broad nose",
+  "narrow eyes and a flat expression",
+  "a lined face that reads as older, not youthful",
+];
+const SIDE_FACES = [
+  "a supporting-cast face, plain and easy to forget",
+  "a comic-relief face, not handsome",
+  "an extra's face, uneven and unstyled",
+  "a tired background face with no protagonist glow",
+  "a face with a big nose or small eyes, not a beauty",
+  "a mob face, ordinary and slightly awkward",
+];
+const LEAD_FACES = [
+  "a lead face with one specific feature, not a generic beauty",
+  "a protagonist face that is readable, not a masterpiece poster",
+  "a main-character face, clear but not idol-perfect",
+];
+const LEAD_KEYS = ["主人公", "ヒロイン", "正ヒロイン", "王子", "王女", "勇者", "魔王", "エース", "センター"];
+const SIDE_KEYS = ["脇役", "モブ", "死亡枠", "噛ませ犬", "当て馬", "お荷物", "ネタ枠", "失敗作", "モブ顔", "不幸"];
+
+function faceCast(cards: CardIn[], hint: string) {
+  const text = `${hint}\n${cards.map((card) => card.name).join("\n")}`;
+  const lead = LEAD_KEYS.some((key) => text.includes(key));
+  const side = SIDE_KEYS.some((key) => text.includes(key));
+  if (side && !lead) return `Face role from the text: side character. ${roll(SIDE_FACES)}.`;
+  if (lead && !side) return `Face role from the text: lead. ${roll(LEAD_FACES)}.`;
+  return `No role is named. Do not assume a masterpiece lead. ${roll([...SIDE_FACES, ...OPEN_FACES])}.`;
+}
+const OPEN_RENDERS = [
+  "1990s cel, flat color, hard shadow",
+  "current TV anime with restrained highlights",
+  "a color manga page with visible ink",
+  "a shoujo magazine page, soft and not glossy",
+  "matte thicker paint",
+  "watercolor on paper",
+  "risograph with two or three inks",
+  "pencil line and flat digital color",
+  "gouache, opaque and matte",
+  "screen-tone with one spot color",
+  "colored pencil on paper",
+  "ink wash with a few flat colors",
+  "a flat cartoon with thick outlines, not anime",
+  "super-deformed, big head and short limbs",
+  "gekiga, heavy ink and harsh shadow, adult manga",
+  "a 3D anime character, toon-shaded game model, not a photo",
+  "a chibi cartoon with simple shapes",
+];
+
+const BRIGHT_RENDERS = [
+  "current TV anime, saturated color and clear highlights",
+  "glossy cel, bright and flat",
+  "a light-novel cover, bright and readable",
+  "a Sunday-morning cartoon, simple and high-key",
+  "digital anime on a pale background",
+  "marker color, clean and bright",
+  "a bright cartoon, graphic and flat",
+  "super-deformed, bright and simple",
+  "a colorful 3D character, game render, not a photograph",
+  "gekiga ink in a well-lit scene, not cute",
+];
+
+function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, brief: string, pose: string) {
+  const poseCue = pose
+    ? `Pose. Draw this body pose. Do not replace it with standing or sitting: ${pose}`
+    : poseSpecified(brief)
+      ? "Pose. The character text already gives one. Follow it, including lying down or falling if that is what it says."
+      : `Pose. Not a default standing or chair pose unless it is the only fit: ${pickFitted(POSES, hint)}.`;
+  const namedFace = faceCards(cards);
+  const lines = [
+    `Light, unless the situation already gives one: ${roll(bright ? BRIGHT_LIGHTS : OPEN_LIGHTS)}.`,
+    poseCue,
+  ];
+  if (namedFace.length) {
+    lines.push(`Do not override these eyes or makeup: ${namedFace.map((card) => card.name).join(", ")}.`);
+  } else {
+    lines.push(`Gaze, unless a pose already sets it: ${roll(OPEN_GAZES)}. Not a bowed head or eyes on the floor.`);
+    lines.push(faceCast(cards, hint));
+  }
+  if (!aboutCostume(cards)) lines.push(`No keyword names clothes. Dress them in ${roll(OPEN_CLOTHES)}.`);
+  if (!style) lines.push(`Medium: ${roll(bright ? BRIGHT_RENDERS : OPEN_RENDERS)}.`);
+  return lines.join("\n");
+}
+
+function moodFor(mode: Mode, bright: boolean) {
+  if (bright) {
+    return mode === "ura"
+      ? "The moment can be bright. Do not force a dim room or one nightclub look."
+      : mode === "chaotic" || mode === "mix"
+        ? "A strange but readable moment. Bright color is allowed. Not a default dark-fantasy costume."
+        : "A bright character drawing. A clear ordinary picture is fine. Not a masterpiece poster.";
+  }
+  return mode === "ura"
+    ? "A private moment. Not a poster and not one nightclub look."
+    : mode === "chaotic" || mode === "mix"
+      ? "A strange but readable moment. Not a poster and not a default dark-fantasy costume."
+      : "A character drawing. Not a promotional key visual. Not a default masterpiece face.";
+}
+
+function askedForDark(cards: CardIn[]) {
+  return cards.some((card) => /夜|闇/.test(`${card.name}${card.cat}`));
+}
+
+function detailLine(detail: string) {
+  if (detail === "dense") {
+    return "Detail is higher than a normal illustration. Finer cloth, small accessories, and more surface texture. Still one character, and the background stays behind them.";
+  }
+  if (detail === "calm") {
+    return "Detail is lower than a normal illustration. Broad shapes, fewer patterns, fewer tiny accessories. Keep every keyword visible.";
+  }
+  if (detail === "plain") {
+    return "Detail is minimal. Flat shapes, little texture, almost no extra ornament. Keep every keyword visible and the character readable.";
+  }
+  return "Detail stays at a normal illustration amount.";
+}
+
+function styleHint(style: string) {
+  const known: Record<string, string> = {
+    現代アニメ: "current TV anime",
+    "90年代セル": "1990s cel animation",
+    少年誌のインク: "shonen magazine ink",
+    少女漫画: "shoujo manga",
+    厚塗り: "thick digital paint",
+    水彩: "watercolor",
+    カートゥーン: "cartoon with graphic shapes, not an anime beauty",
+    デフォルメ: "super-deformed, large head and short body",
+    劇画: "gekiga, heavy realistic manga ink, not cute",
+    "3Dキャラ": "3D character, toon-shaded game model, not a photograph",
+  };
+  return known[style] ?? style;
+}
+
+const LIMB_DELTA = new Set(["多腕", "触手", "四足", "隻腕", "不定形", "融合", "群体"]);
+
+function limbDelta(cards: CardIn[]) {
+  return cards.some((card) => LIMB_DELTA.has(card.name));
+}
+
+function limbLine(cards: CardIn[]) {
+  if (limbDelta(cards)) {
+    return "A keyword changes how many arms or legs there are. Draw that count. Do not restore a normal human set, and do not add broken joints beyond it.";
+  }
+  return "Limb check: exactly two arms and two legs, two hands with five fingers each, and two feet. Wings, tails, horns, and ears stay only if a keyword asks. No extra, missing, fused, floating, or disconnected arms or legs.";
+}
+
+function limbNegative(cards: CardIn[], negative: string) {
+  if (!limbDelta(cards)) return negative;
+  return negative
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part && !/extra (arms|legs|fingers|limbs)|missing (arms|legs|limbs)/i.test(part))
+    .join(", ");
+}
+
+function promptFor(
+  cards: CardIn[],
+  mode: Mode,
+  negative: string,
+  style: string,
+  shift: boolean,
+  brief: string,
+  scene: string,
+  pose: string,
+  detail: string,
+) {
+  const bright = Math.random() < 0.5 && !askedForDark(cards);
+  const frame = widerThanWaist(cards)
+    ? "Do not crop at the waist. Include the legs, feet, seat, or tail the text needs."
+    : "";
+  const taste = style ? `Rendering taste, without erasing a trait: ${styleHint(style)}` : "";
+  const redirect = shift
+    ? "Redirect from the previous picture. Keep the same character text, situation, and pose, and keep the character large. Change the silhouette, palette, cloth, and light."
+    : "";
+  return [
+    "Draw one clothed adult, large in the frame and clearly the subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
+    `必ず残す意味。字義の別人や物にすり替えるな: ${drawBrief(cards)}`,
+    faceLine(cards),
+    "Composition stays on the character. The background is only the place directly behind them. No scenic vista, no crowd, no establishing shot, and no tiny distant figure.",
+    "Do not fold one keyword into another, and do not turn a prop or a place into a species, a face, an age, or a job.",
+    "Do not default the face to a masterpiece protagonist. If the text reads as a side character, draw a side character.",
+    pictureLine(cards),
+    `情感。絵の心情にだけ使え。属性の代わりにはするな。文字にはするな: ${brief}`,
+    `状況。場所にだけ使え。文字にはするな。背景は脇役: ${scene}`,
+    frame,
+    "Where those texts are silent, add only this:",
+    gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose),
+    moodFor(mode, bright),
+    detailLine(detail),
+    taste,
+    redirect,
+    "Do not letter either Japanese text onto the picture. No balloon, caption, subtitle, or sign made from them.",
+    limbLine(cards),
+    "Negative prompt:",
+    [LOCKED_NEGATIVE, limbNegative(cards, negative)].filter(Boolean).join(", "),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+const STRAY_FALLBACK = "glossy identical key-visual face";
+
+function mergeNegative(base: string, extra: string) {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of `${base}, ${extra}`.split(",")) {
+    const item = part.trim();
+    const key = item.toLowerCase();
+    if (!item || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out.join(", ").slice(0, 800);
+}
+
+function sanitizeMotifs(raw: string) {
+  const parts = raw
+    .replace(/[\r\n]+/g, " ")
+    .split(",")
+    .map((part) => part.replace(/[^a-zA-Z0-9\s.'-]/g, "").trim())
+    .filter((part) => part.length >= 3 && part.length <= 48)
+    .slice(0, 12);
+  return parts.join(", ");
+}
+
+async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[]) {
+  const keywords = cards.map((card) => `${card.cat}: ${card.name}`).join(", ");
+  try {
+    const res = await fetch("https://api.x.ai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: AbortSignal.timeout(20_000),
+      body: JSON.stringify({
+        model: "grok-4.5",
+        temperature: 0,
+        max_tokens: 180,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: [
+                  "Look at this character illustration.",
+                  `It was supposed to express only these keywords: ${keywords}.`,
+                  "List visual features that are in the picture but are not required by those keywords.",
+                  "Do not list hair, species, job, expression, or props that the keywords ask for.",
+                  "Reply with at most 12 short English noun phrases, comma-separated, and nothing else.",
+                ].join("\n"),
+              },
+              { type: "image_url", image_url: { url: imageUrl } },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!res.ok) return "";
+    const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    return sanitizeMotifs(body.choices?.[0]?.message?.content ?? "");
+  } catch {
+    return "";
+  }
+}
+
+export const drawPortrait = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { cards?: CardIn[]; mode?: string; negative?: string; style?: string; detail?: string; shift?: boolean; previousUrl?: string; clientId?: string; brief?: string; scene?: string; pose?: string }) => {
+    const mode = MODES.includes(input?.mode as Mode) ? (input.mode as Mode) : null;
+    const cards = sixCards(input);
+    if (!mode) throw new Error("手札が揃っていません");
+    const negative = clean(String(input?.negative ?? ""), 800) || DEFAULT_NEGATIVE;
+    const style = clean(String(input?.style ?? ""), 120);
+    const detail = ["dense", "usual", "calm", "plain"].includes(String(input?.detail)) ? String(input?.detail) : "usual";
+    const shift = input?.shift === true;
+    const previousUrl = clean(String(input?.previousUrl ?? ""), 800);
+    const clientId = clean(String(input?.clientId ?? ""), 64);
+    const brief = clean(String(input?.brief ?? ""), 900);
+    const scene = clean(String(input?.scene ?? ""), 700);
+    const pose = clean(String(input?.pose ?? ""), 300);
+    return { cards, mode, negative, style, detail, shift, previousUrl, clientId, brief, scene, pose };
+  })
+  .handler(async ({ data, context }) => {
+    let slotId = 0;
+    let done = false;
+    let prompt = "";
+    let brief = "";
+    let scene = "";
+    try {
+      const blocked = [
+        rejectPortraitText("style", data.style),
+        rejectPortraitText("negative", data.negative),
+        rejectPortraitText("style", data.brief),
+        rejectPortraitText("style", data.scene),
+        rejectPortraitText("style", data.pose),
+        blockedName(data.cards),
+      ].find(Boolean);
+      if (blocked) return { ok: false as const, error: blocked };
+
+      const slot = await takeSlot(context.userId);
+      if (!slot || slot.ok !== true) {
+        return { ok: false as const, error: slot?.error ?? "いまは描けません。もう一度どうぞ。" };
+      }
+      slotId = slot.id;
+
+      const apiKey = process.env.XAI_API_KEY;
+      if (!apiKey) return { ok: false as const, error: "この環境では絵を生成できません。" };
+
+      let negative = data.negative;
+      if (data.shift) {
+        const stored = stashed.get(context.userId)?.url;
+        const imageUrl = allowedImageHost(data.previousUrl) ? data.previousUrl : stored;
+        const seen = imageUrl ? await strayMotifs(apiKey, imageUrl, data.cards) : "";
+        negative = mergeNegative(negative, seen || STRAY_FALLBACK);
+      }
+
+      brief = data.brief ? stripUnsafeBrief(stripBriefChrome(data.brief)) : await characterBrief(apiKey, data.cards);
+      scene = data.scene ? stripUnsafeBrief(stripBriefChrome(data.scene)) : await sceneNote(apiKey, data.cards, brief);
+      if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
+      const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";
+      prompt = promptFor(data.cards, data.mode, negative, data.style, data.shift, brief, scene, pose, data.detail);
+      let res: Response | undefined;
+      try {
+        res = await fetch("https://api.x.ai/v1/images/generations", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          signal: AbortSignal.timeout(70_000),
+          body: JSON.stringify({
+            model: "grok-imagine-image-2.0",
+            prompt,
+            n: 1,
+            resolution: "2k",
+            quality: "auto",
+            response_format: "url",
+          }),
+        });
+      } catch {
+        return { ok: false as const, error: "絵のサーバーに届きませんでした。通信を確認してもう一度どうぞ。", prompt, brief, scene };
+      }
+
+      if (!res || typeof res.ok !== "boolean" || !res.ok) {
+        const error = res && typeof res.ok === "boolean"
+          ? await failureReason(res)
+          : "絵のサーバーから応答がありませんでした。";
+        return { ok: false as const, error, prompt, brief, scene };
+      }
+
+      const body = (await res.json()) as { data?: { url?: string }[] } | null;
+      const url = body?.data?.[0]?.url;
+      if (!url || !url.startsWith("https://")) {
+        const detail = failureDetail(JSON.stringify(body ?? ""));
+        return {
+          ok: false as const,
+          error: detail ? `画像が返りませんでした。${detail}` : "画像のURLが返りませんでした。",
+          prompt,
+          brief,
+          scene,
+        };
+      }
+      const shareable = await stashImage(context.userId, url);
+      await addPortraitUse(data.clientId);
+      done = true;
+      return { ok: true as const, url, shareable, prompt, brief, scene, negative: data.shift ? negative : undefined };
+    } catch (e) {
+      const message = e instanceof Error && e.message ? e.message : "絵を出せませんでした。もう一度どうぞ。";
+      return { ok: false as const, error: message, ...(prompt ? { prompt, brief, scene } : {}) };
+    } finally {
+      if (!done && slotId) await releaseSlot(slotId);
+    }
+  });
+
+function allowedImageHost(url: string) {
+  try {
+    const host = new URL(url).hostname;
+    return new URL(url).protocol === "https:" && (host === "x.ai" || host.endsWith(".x.ai"));
+  } catch {
+    return false;
+  }
+}
+
+export async function ensurePortrait(userId: string, url?: string) {
+  const saved = stashed.get(userId);
+  if (saved) return saved;
+  if (!url || !allowedImageHost(url)) return null;
+  const ok = await stashImage(userId, url);
+  return ok ? (stashed.get(userId) ?? null) : null;
+}

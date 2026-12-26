@@ -1,0 +1,1252 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>999属性カードゲーム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#f3eef7; --bg2:#e9dff2; --ink:#2a1e3f; --muted:#6f6285;
+    --panel:rgba(255,255,255,.62); --line:rgba(74,52,110,.18);
+    --card:#fffaf2; --card-ink:#2a1e3f; --card-sub:#7a6a92;
+    --gold:#b8862b; --accent:#7c3aed; --accent-ink:#fff; --danger:#b3263f;
+    --shadow:0 18px 38px rgba(58,35,96,.20), 0 3px 10px rgba(58,35,96,.14);
+    --back1:#4c2a85; --back2:#2c1850;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#17102a; --bg2:#21153d; --ink:#f2ecff; --muted:#b3a6cf;
+      --panel:rgba(255,255,255,.06); --line:rgba(220,200,255,.16);
+      --card:#241839; --card-ink:#f6f0ff; --card-sub:#bfaede;
+      --gold:#e3b959; --accent:#a78bfa; --accent-ink:#21153d; --danger:#ff9db0;
+      --shadow:0 20px 42px rgba(0,0,0,.5), 0 3px 10px rgba(0,0,0,.4);
+      --back1:#5b34a3; --back2:#2c1850;
+    }
+  }
+  body[data-mode="ura"]{
+    --bg:#1d1016; --bg2:#2b1421; --ink:#f5e9ec; --muted:#c9a7b4;
+    --panel:rgba(255,255,255,.05); --line:rgba(230,180,195,.18);
+    --card:#2b1822; --card-ink:#f8eef1; --card-sub:#c9a7b4;
+    --gold:#c99a5b; --accent:#d06a8a; --accent-ink:#2a0f1c; --danger:#ff9db0;
+    --shadow:0 20px 42px rgba(0,0,0,.55), 0 3px 10px rgba(0,0,0,.45);
+    --back1:#5c1f36; --back2:#270d1a;
+  }
+  body[data-mode="ura"] .back{border-color:rgba(227,183,196,.5)}
+  body[data-mode="ura"] .back::before{border-color:rgba(227,183,196,.55)}
+  body[data-mode="ura"] .back .mark{color:#eec9d4;border-color:rgba(238,201,212,.6)}
+  /* Mix: dusky plum backdrop so light omote cards and dark ura cards both stand out */
+  body[data-mode="mix"]{
+    --bg:#221331; --bg2:#33182a; --ink:#f5eef8; --muted:#cbb8d4;
+    --panel:rgba(255,255,255,.06); --line:rgba(230,200,235,.18);
+    --card:#fffaf2; --card-ink:#2a1e3f; --card-sub:#7a6a92;
+    --gold:#d9a94f; --accent:#d98ab0; --accent-ink:#2a0f22; --danger:#ff9db0;
+    --shadow:0 20px 42px rgba(0,0,0,.55), 0 3px 10px rgba(0,0,0,.45);
+    --back1:#4c2a85; --back2:#2c1850;
+  }
+  /* Chaotic: near-black violet, distinct from ura wine */
+  body[data-mode="chaotic"]{
+    --bg:#0c0918; --bg2:#1a0f30; --ink:#f0eaff; --muted:#b8a8d9;
+    --panel:rgba(255,255,255,.05); --line:rgba(196,170,255,.20);
+    --card:#17102c; --card-ink:#f2ecff; --card-sub:#b8a8d9;
+    --gold:#d9c27a; --accent:#9d6bff; --accent-ink:#150a2e; --danger:#ff9db0;
+    --shadow:0 20px 42px rgba(0,0,0,.6), 0 3px 10px rgba(0,0,0,.45);
+    --back1:#3b1d6e; --back2:#120826;
+  }
+  body[data-mode="chaotic"] .back{border-color:rgba(196,170,255,.55)}
+  body[data-mode="chaotic"] .back::before{border-color:rgba(196,170,255,.55)}
+  body[data-mode="chaotic"] .back .mark{color:#d8c6ff;border-color:rgba(216,198,255,.6)}
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; color:var(--ink);
+    font-family:"Zen Kaku Gothic New",system-ui,sans-serif;
+    background:
+      radial-gradient(900px 520px at 85% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%),
+      radial-gradient(760px 480px at -10% 30%, color-mix(in srgb, var(--gold) 16%, transparent), transparent 60%),
+      linear-gradient(160deg, var(--bg), var(--bg2));
+    min-height:100dvh;
+    transition:background .45s ease, color .45s ease;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  main{max-width:1080px;margin:0 auto;padding:28px 18px 56px}
+  .lead{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 22px;margin-bottom:18px}
+  h1{font-family:"Shippori Mincho B1",serif;font-size:clamp(28px,5.4vw,44px);line-height:1.15;margin:0;font-weight:800;letter-spacing:.02em}
+  h1 .n{color:var(--accent)}
+  .lead p{margin:0;color:var(--muted);font-weight:700;font-size:14px;line-height:1.7}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+  .badge{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:7px 13px;font-size:12.5px;font-weight:900;letter-spacing:.04em}
+  .badge b{color:var(--accent)}
+
+  .controls{
+    display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;
+    padding:14px;margin-bottom:22px;backdrop-filter:blur(8px);
+  }
+  button{font:inherit;cursor:pointer}
+  .draw{
+    min-height:52px;padding:0 30px;border:0;border-radius:999px;
+    background:linear-gradient(135deg, color-mix(in srgb,var(--accent) 82%, #fff), var(--accent));
+    color:var(--accent-ink);font-weight:900;font-size:17px;letter-spacing:.06em;
+    box-shadow:0 10px 24px color-mix(in srgb,var(--accent) 38%, transparent);
+    transition:transform .15s ease, filter .15s ease;
+  }
+  .draw:hover{filter:brightness(1.07)} .draw:active{transform:scale(.97)}
+  .draw:disabled{opacity:.55;cursor:wait}
+  .ghost{
+    min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);
+    background:transparent;color:var(--ink);font-weight:800;font-size:14px;
+  }
+  .ghost:hover{border-color:var(--accent);color:var(--accent)}
+  .modeToggle{display:flex;gap:4px;border:1px solid var(--line);border-radius:999px;padding:4px;background:color-mix(in srgb,var(--ink) 5%, transparent)}
+  .modeBtn{min-height:44px;padding:0 18px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-weight:900;font-size:14px;letter-spacing:.04em;transition:background .2s ease,color .2s ease}
+  .modeBtn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+  .modeBtn:disabled{opacity:.55;cursor:wait}
+  .modeBtn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  .hint{margin-left:auto;color:var(--muted);font-size:12.5px;font-weight:700;line-height:1.6;text-align:right}
+  .hint b{color:var(--gold)}
+
+  .hand{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  @media (min-width:900px){.hand{grid-template-columns:repeat(6,1fr);gap:14px}}
+  @media (max-width:560px){
+    .hand{grid-template-columns:repeat(2,1fr);gap:12px} .hint{margin-left:0;text-align:left;width:100%}
+    .modeToggle{width:100%}
+    .modeBtn{padding:0 4px;font-size:12.5px;letter-spacing:0;white-space:nowrap}
+    .modeToggle{flex-wrap:wrap;border-radius:20px}
+    .modeBtn{flex:1 1 42%}
+  }
+
+  .slot{perspective:1100px;aspect-ratio:5/7;container-type:inline-size}
+  .card{
+    position:relative;width:100%;height:100%;padding:0;border:0;background:transparent;
+    transform-style:preserve-3d;transition:transform .62s cubic-bezier(.3,.7,.3,1);
+    -webkit-tap-highlight-color:transparent;
+  }
+  .card.flipped{transform:rotateY(180deg)}
+  .face{
+    position:absolute;inset:0;border-radius:16px;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+    overflow:hidden;box-shadow:var(--shadow);
+  }
+  .front{
+    background:
+      radial-gradient(120% 70% at 50% 0%, color-mix(in srgb,var(--hue) 14%, transparent), transparent 60%),
+      var(--card);
+    color:var(--card-ink);border:1px solid color-mix(in srgb,var(--hue) 45%, transparent);
+    display:flex;flex-direction:column;padding:13px 12px 12px;text-align:center;
+  }
+  .front::before{content:"";position:absolute;inset:7px;border:1px solid color-mix(in srgb,var(--hue) 38%, transparent);border-radius:11px;pointer-events:none}
+  .front::after{content:"";position:absolute;inset:11px;border:1px solid color-mix(in srgb,var(--hue) 16%, transparent);border-radius:8px;pointer-events:none}
+  .top{display:flex;justify-content:space-between;align-items:center;position:relative;z-index:1;min-height:18px}
+  .no{font-size:11px;font-weight:900;letter-spacing:.14em;color:var(--hue)}
+  .card.is-custom .no{
+    letter-spacing:.08em;padding:3px 8px;border-radius:999px;
+    color:#2a1e00;background:var(--gold);
+  }
+  /* Custom cards spell 表・追加／裏・追加／混・追加 in the number slot, so the side badge would only crowd it */
+  .card.is-custom .side{display:none}
+  .pip{width:9px;height:9px;background:var(--hue);transform:rotate(45deg);border-radius:2px;flex:none}
+  /* 表／裏／混 badge, shown in mix and chaotic modes */
+  .side{
+    display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    font-size:10.5px;font-weight:900;letter-spacing:.24em;text-indent:.24em;line-height:1;
+    padding:4px 8px;border-radius:999px;color:var(--hue);
+    border:1px solid color-mix(in srgb,var(--hue) 55%, transparent);
+    background:color-mix(in srgb,var(--hue) 12%, transparent);
+  }
+  body[data-mode="mix"] .side,body[data-mode="chaotic"] .side{display:block}
+  .card.is-ura .side{color:#f0b9c9;border-color:rgba(240,185,201,.65);background:rgba(208,106,138,.24)}
+  .card.is-chaotic .side{color:#d8c6ff;border-color:rgba(196,170,255,.7);background:rgba(157,107,255,.26)}
+  .cat{
+    position:relative;z-index:1;margin:12px auto 0;max-width:100%;
+    font-size:11px;font-weight:900;letter-spacing:.05em;line-height:1.45;
+    color:var(--hue);border:1px solid color-mix(in srgb,var(--hue) 50%, transparent);
+    border-radius:999px;padding:3px 9px;background:color-mix(in srgb,var(--hue) 9%, transparent);
+  }
+  .attr{
+    position:relative;z-index:1;flex:1;display:flex;align-items:center;justify-content:center;
+    font-family:"Shippori Mincho B1",serif;font-weight:800;line-height:1.3;
+    font-size:clamp(24px,4.6vw,34px);font-size:20cqw;padding:6px 2px;word-break:keep-all;overflow-wrap:anywhere;
+  }
+  .attr.l4{font-size:16.5cqw}
+  .attr.l5{font-size:14cqw}
+  .attr.long{font-size:12cqw}
+  .attr.xlong{font-size:10.5cqw}
+  .group{position:relative;z-index:1;font-size:10.5px;font-weight:900;letter-spacing:.28em;color:var(--card-sub);text-indent:.28em}
+  .keep{
+    position:absolute;z-index:2;top:34px;right:-30px;transform:rotate(38deg);
+    background:var(--gold);color:#2a1e00;font-size:11px;font-weight:900;letter-spacing:.18em;
+    padding:4px 34px;opacity:0;transition:opacity .2s ease;pointer-events:none;
+  }
+  .card[aria-pressed="true"] .front{outline:3px solid var(--gold);outline-offset:-3px}
+  .card[aria-pressed="true"] .keep{opacity:1}
+  .back{
+    transform:rotateY(180deg);border:1px solid rgba(227,185,89,.55);
+    background:
+      repeating-linear-gradient(45deg, rgba(255,255,255,.05) 0 2px, transparent 2px 12px),
+      repeating-linear-gradient(-45deg, rgba(255,255,255,.05) 0 2px, transparent 2px 12px),
+      radial-gradient(90% 70% at 50% 42%, var(--back1), var(--back2));
+    display:flex;align-items:center;justify-content:center;
+  }
+  .back::before{content:"";position:absolute;inset:8px;border:1px solid rgba(227,185,89,.6);border-radius:11px}
+  .back .mark{
+    font-family:"Shippori Mincho B1",serif;color:#e9c96f;font-weight:800;
+    font-size:clamp(30px,5vw,42px);letter-spacing:.1em;text-indent:.1em;
+    border:1px solid rgba(233,201,111,.65);border-radius:50%;
+    width:86px;height:86px;display:flex;align-items:center;justify-content:center;
+    background:rgba(0,0,0,.18);
+  }
+  .card:focus-visible{outline:3px solid var(--accent);outline-offset:4px;border-radius:16px}
+  /* Ura cards keep their deep wine face in every mode, so mix hands read at a glance */
+  .card.is-ura .front{
+    background:
+      radial-gradient(120% 70% at 50% 0%, color-mix(in srgb,var(--hue) 20%, transparent), transparent 60%),
+      linear-gradient(165deg,#351b28,#221019);
+    color:#f8eef1;border-color:rgba(217,138,165,.55);
+  }
+  .card.is-ura .group{color:#c9a7b4}
+  /* Chaotic cards keep their black-violet face in every mode */
+  .card.is-chaotic .front{
+    background:
+      radial-gradient(120% 70% at 50% 0%, color-mix(in srgb,var(--hue) 22%, transparent), transparent 60%),
+      linear-gradient(165deg,#1e1438,#0d0a1c);
+    color:#f2ecff;border-color:rgba(167,139,250,.6);
+  }
+  .card.is-chaotic .group{color:#b8a8d9}
+
+  .summary{
+    margin-top:24px;background:var(--panel);border:1px solid var(--line);border-radius:18px;
+    padding:18px 20px;
+  }
+  .summary .label{font-size:11px;font-weight:900;letter-spacing:.3em;color:var(--muted);margin-bottom:8px}
+  .summary .combo{font-family:"Shippori Mincho B1",serif;font-size:clamp(18px,3.4vw,25px);font-weight:800;line-height:1.75}
+  .summary .combo .sep{color:var(--gold);margin:0 .18em}
+  .summary .tag{
+    display:inline-block;vertical-align:3px;margin-right:5px;padding:2px 7px;border-radius:999px;
+    font-family:"Zen Kaku Gothic New",sans-serif;font-size:11px;font-weight:900;letter-spacing:.14em;text-indent:.14em;line-height:1.4;
+  }
+  .summary .tagOmote{background:rgba(124,92,214,.28);color:#dccfff;border:1px solid rgba(167,139,250,.6)}
+  .summary .tagUra{background:rgba(208,106,138,.28);color:#f3c3d2;border:1px solid rgba(217,138,165,.65)}
+  .summary .tagChaotic{background:rgba(157,107,255,.30);color:#e2d4ff;border:1px solid rgba(196,170,255,.7)}
+  .summary .tagCustom{background:#f7e3ae;color:#7a5200;border:1px solid var(--gold)}
+  .summary .meta{margin-top:8px;color:var(--muted);font-size:12.5px;font-weight:700}
+
+  details{margin-top:26px;border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:6px 20px}
+  summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:900;font-size:15px;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"＋";margin-left:auto;color:var(--accent);font-weight:900}
+  details[open] summary::after{content:"−"}
+  .deck{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px 22px;padding:8px 0 20px}
+  .deck h2{grid-column:1/-1;margin:14px 0 0;font-family:"Shippori Mincho B1",serif;font-size:17px;font-weight:800}
+  .deck h2:first-child{margin-top:2px}
+  .deck h2 span{color:var(--muted);font-family:"Zen Kaku Gothic New",sans-serif;font-size:12px;font-weight:700;margin-left:8px}
+  .deckNote{margin:4px 0 6px;color:var(--muted);font-size:12.5px;font-weight:700;line-height:1.7}
+  .catHead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .deck h3{margin:0;font-size:13px;font-weight:900;color:var(--hue);flex:1;min-width:0}
+  .deck h3 span{color:var(--muted);font-weight:700;font-size:11px;margin-left:6px;white-space:nowrap}
+  .addBtn{
+    flex:none;min-height:40px;padding:0 15px;border-radius:999px;
+    border:1px solid var(--accent);background:transparent;color:var(--accent);
+    font-size:13px;font-weight:900;letter-spacing:.03em;
+  }
+  .addBtn:hover,.addBtn[aria-expanded="true"]{background:var(--accent);color:var(--accent-ink)}
+  .addBtn:focus-visible,.addSubmit:focus-visible,.delBtn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  .chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+  .chip{font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:999px;padding:3px 9px;background:color-mix(in srgb,var(--hue) 7%, transparent)}
+  .chip.customChip{
+    display:inline-flex;align-items:center;gap:6px;padding:2px 4px 2px 5px;
+    border-color:var(--gold);background:color-mix(in srgb,var(--gold) 14%, transparent);
+    font-size:12.5px;
+  }
+  .addBadge{
+    flex:none;font-size:10px;font-weight:900;letter-spacing:.1em;text-indent:.1em;line-height:1;
+    padding:4px 7px;border-radius:999px;background:var(--gold);color:#2a1e00;
+  }
+  .delBtn{
+    flex:none;width:34px;height:34px;border:0;border-radius:999px;padding:0;
+    background:transparent;color:var(--muted);font-size:17px;font-weight:900;line-height:1;
+  }
+  .delBtn:hover{color:var(--danger);background:color-mix(in srgb,var(--danger) 12%, transparent)}
+  .addForm{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .addForm[hidden]{display:none}
+  .addForm input{
+    flex:1 1 150px;min-width:0;min-height:48px;padding:0 14px;border-radius:12px;
+    border:1px solid var(--line);background:color-mix(in srgb,var(--ink) 6%, transparent);
+    color:var(--ink);font:inherit;font-size:16px;font-weight:700;
+  }
+  .addForm input::placeholder{color:var(--muted);font-size:13.5px}
+  .addForm input:focus{outline:3px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+  .addSubmit{
+    flex:none;min-height:48px;padding:0 20px;border:0;border-radius:999px;
+    background:var(--accent);color:var(--accent-ink);font-size:14.5px;font-weight:900;letter-spacing:.04em;
+  }
+  .addSubmit:active{transform:scale(.97)}
+  .addMsg{flex-basis:100%;margin:0;font-size:12.5px;font-weight:800;line-height:1.6;color:var(--danger)}
+  .addMsg:empty{display:none}
+  .addMsg.ok{color:var(--gold)}
+  .toast{
+    position:fixed;left:50%;bottom:calc(22px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    transform:translate(-50%,16px);background:var(--ink);color:var(--bg);
+    font-weight:900;font-size:14px;padding:12px 22px;border-radius:999px;opacity:0;pointer-events:none;
+    transition:opacity .25s ease, transform .25s ease;z-index:10;box-shadow:var(--shadow);
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  @media (prefers-reduced-motion: reduce){
+    .card{transition:none} .draw,.toast,body,.modeBtn{transition:none}
+  }
+</style>
+</head>
+<body data-mode="omote">
+<main>
+  <div class="lead">
+    <div>
+      <h1>属性を<span class="n">6枚</span>引く</h1>
+      <p id="leadDesc">二次元のキャラシートみたいに、999種から重複なしで6枚。組み合わせで一人を立ててみよう。</p>
+    </div>
+    <div class="badges">
+      <span class="badge">全 <b id="totalCount">999</b> 種</span>
+      <span class="badge"><b id="catCount">99</b> カテゴリ</span>
+      <span class="badge">ドロー <b id="drawCount">0</b> 回</span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="modeToggle" role="group" aria-label="モード切替">
+      <button class="modeBtn" id="omoteBtn" type="button" aria-pressed="true">表モード</button>
+      <button class="modeBtn" id="uraBtn" type="button" aria-pressed="false">裏モード（成人向け）</button>
+      <button class="modeBtn" id="chaoticBtn" type="button" aria-pressed="false">カオティック（成人向け）</button>
+      <button class="modeBtn" id="mixBtn" type="button" aria-pressed="false">ミックスモード</button>
+    </div>
+    <button class="draw" id="drawBtn" type="button">引き直す</button>
+    <button class="ghost" id="copyBtn" type="button">手札をコピー</button>
+    <button class="ghost" id="clearKeepBtn" type="button">キープ解除</button>
+    <p class="hint">カードをタップすると<b>キープ</b>。キープしたカードは引き直しても残ります。<br>自分のキーワードは下のデッキ一覧から追加できます。</p>
+  </div>
+
+  <section class="hand" id="hand" aria-label="引いた6枚の属性カード"></section>
+
+  <section class="summary" aria-live="polite">
+    <div class="label" id="summaryLabel">今回の組み合わせ</div>
+    <div class="combo" id="combo"></div>
+    <div class="meta" id="comboMeta"></div>
+  </section>
+
+  <details id="deckDetails">
+    <summary id="deckSummary">デッキ一覧 ― 全999属性</summary>
+    <p class="deckNote">カテゴリの「＋追加」から自分のキーワード（20文字まで）を加えられます。追加分はこのブラウザに保存され、ドローの対象になります。</p>
+    <div class="deck" id="deck"></div>
+  </details>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+var DATA_OMOTE = [
+  ["性格","ツンデレ、クーデレ、ヤンデレ、ダンデレ、甘えん坊、天然、小悪魔、腹黒、毒舌、真面目、照れ屋、人見知り、元気、無口、泣き虫、勝ち気、マイペース、母性、不器用、中二病"],
+  ["関係","幼馴染、許嫁、ライバル、先輩、後輩、同級生、妹、姉、お嬢様、主従"],
+  ["定番の職","アイドル、魔法使い、騎士、忍者、メイド、巫女、探偵、暗殺者、錬金術師、退魔師"],
+  ["種族","エルフ、吸血鬼、悪魔、天使、妖狐、人魚、竜、幽霊、魔女、スライム"],
+  ["髪","黒髪、銀髪、金髪、赤髪、青髪、ピンク髪、ツインテール、ポニーテール、ショートヘア、アホ毛"],
+  ["見た目の記号","眼鏡、制服、ゴスロリ、セーラー服、白衣、和服、軍服、チャイナドレス、猫耳、眼帯"],
+  ["口調","猫語尾、ですわ口調、ボクっ娘、俺っ娘、である口調、ござる、関西弁、古語、敬語、タメ口"],
+  ["ギャップ","方向音痴、料理下手、運動音痴、朝寝坊、機械音痴、怖がり、下戸、実は天才、実は強い、実は優しい"],
+  ["物語の核","記憶喪失、転生、覚醒、闇落ち、復讐、封印、契約、宿命、秘密、主人公補正"],
+  ["顔の記号","泣きぼくろ、八重歯、ギザ歯、三白眼、ジト目、たれ目、つり目、オッドアイ、そばかす、泣き顔"],
+  ["髪の記号","姫カット、ぱっつん、縦ロール、サイドテール、ツインお団子、触角、インナーカラー、メッシュ、グラデ髪、白髪交じり"],
+  ["衣装の記号","ニーハイ、絶対領域、ガーター、へそ出し、オフショル、パーカー、ジャージ、エプロン、首輪、フード"],
+  ["推しポイント","鎖骨、指、手首、太もも、耳、声、横顔、後ろ姿、匂い、うなじ"],
+  ["拗らせ","メンヘラ、依存体質、独占欲、嫉妬深い、ドS、ドM、構ってちゃん、承認欲求、自己否定、拗らせ"],
+  ["設定厨","双子、二重人格、前世、未来人、時間ループ、呪われ体質、契約者、眷属、守護霊、分身"],
+  ["コアな職","陰陽師、祓魔師、占い師、賞金稼ぎ、情報屋、鍛冶屋、薬師、召喚士、吟遊詩人、呪術師"],
+  ["オタク趣味","同人作家、コスプレイヤー、絵師、シナリオライター、ボカロP、音ゲーマー、格ゲーマー、TRPG、考察勢、コレクション"],
+  ["呼び方","呼び捨て、さん付け、くん付け、ちゃん付け、様付け、あだ名、コードネーム、二つ名、異名、仇名"],
+  ["日常の崩れ","寝言、寝相が悪い、寝坊、収集癖、浪費癖、倹約家、夜更かし、朝に弱い、忘れ物、独り言"],
+  ["推し活","単推し、箱推し、担当、推し活、現場勢、遠征勢、痛バ、アクスタ、推しぬい、限界オタク"],
+  ["界隈の作法","同担拒否、解釈違い、原作厨、アニメ派、漫画派、完走勢、積読、布教、ネタバレ厳禁、考察"],
+  ["ソシャゲ","廃課金、無課金、微課金、天井、ガチャ運、星5、完凸、スタミナ切れ、周回、ログボ"],
+  ["見た目の界隈","地雷系、量産型、病みかわ、清楚、ギャル、ボーイッシュ、男装、女装、和ゴス、サイバー"],
+  ["現場の気質","陰キャ、陽キャ、コミュ障、KY、ネタ枠、真面目枠、お荷物、エース、ムードメーカー、黒歴史"],
+  ["童話の型","ガラスの靴、毒りんご、赤ずきん、眠り姫、長髪の塔、魔法の鏡、狼、真夜中、薔薇の呪い、魔女の林檎"],
+  ["和の怪異","雪女、座敷童、狐の嫁入り、かぐや、竜宮、鬼、天狗、河童、付喪神、ぬらりひょん"],
+  ["令嬢と王宮","悪役令嬢、断罪、婚約破棄、乙女ゲーム、モブ令嬢、正ヒロイン、侯爵令嬢、王子、王女、騎士団"],
+  ["神話の型","戦乙女、冥府の女王、知恵の女神、太陽神、月神、海神、半神、英雄、竜殺し、預言者"],
+  ["伝奇の核","退魔、式神、呪術、霊視、聖杯、異界、封印されし、巫の血、境界、言霊"],
+  ["少年漫画","修行、特訓、師弟、好敵手、必殺技、奥義、限界突破、逆転、友情、仲間"],
+  ["能力バトル","異能、制約、代償、相性、無効化、吸収、コピー能力、発動条件、弱点、奥の手"],
+  ["ロボット","パイロット、搭乗、機体、起動、合体、変形、最終形態、オーバーヒート、同調、エネルギー切れ"],
+  ["魔法少女","変身、コンパクト、魔法の杖、決め台詞、妖精、浄化、見習い、伝説の戦士、ピンチ、魔法少女"],
+  ["魔術","魔眼、刻印、術式、結界、禁呪、魔導書、召喚陣、魔力切れ、反動、秘奥"],
+  ["王道ファンタジー","勇者、魔王、賢者、僧侶、ヒーラー、冒険者、ギルド、迷宮、魔獣、伝説の武器"],
+  ["異世界","異世界転生、チートスキル、無双、スローライフ、パーティー追放、鑑定、生産スキル、ハーレム、成り上がり、回帰"],
+  ["学園","文化祭、修学旅行、体育祭、転校生、隣の席、屋上、放課後、生徒会、風紀委員、帰宅部"],
+  ["ホラーと謎","都市伝説、心霊、廃校、肝試し、密室、どんでん返し、叙述トリック、怪異、呪いのビデオ、七不思議"],
+  ["デレの派生","ヒメデレ、ウザデレ、ボソデレ、ガチデレ、メソデレ、ハジデレ、カンデレ、ダレデレ、エスデレ、無感情"],
+  ["気質","楽天家、慎重、せっかち、几帳面、ずぼら、頑固、素直、ひねくれ、負けず嫌い、お人好し"],
+  ["気質その二","クール、熱血、理知的、感情的、正直者、嘘つき、楽観的、悲観的、完璧主義、おおらか"],
+  ["恋愛の型","奥手、肉食、草食、片思い、両思い、三角関係、遠距離、初恋、失恋、熱愛"],
+  ["関係性","親友、悪友、宿敵、相棒、恩人、同居人、保護者、監視役、腐れ縁、運命の相手"],
+  ["年齢の記号","幼い見た目、同い年、年上、年下、高校生、大学生、社会人、大人、不老、年齢不詳"],
+  ["学校の役","委員長、図書委員、保健委員、部長、副部長、マネージャー、応援団長、留年生、編入生、主席"],
+  ["部活","軽音、文芸、美術、科学部、料理部、新聞部、演劇、オカルト部、漫画研究、吹奏楽"],
+  ["バトル職","剣士、魔槍、双剣、弓兵、拳法家、盗賊、重騎士、魔法剣士、支援職、タンク"],
+  ["創作の職","声優、漫画家、脚本家、小説家、イラストレーター、作曲家、演出家、編集者、設定考証、世界観屋"],
+  ["店の人","喫茶店主、書店員、花屋、パン職人、看板娘、コンビニ店員、定食屋、屋台の人、配達員、執事"],
+  ["夜の職","興信所、記者、用心棒、密偵、古本屋、骨董商、司書、バーのマスター、夜警、裏稼業"],
+  ["和の人","武士、浪人、町娘、舞妓、神主、修験者、座頭、茶人、浮世絵師、女武者"],
+  ["ファンタジー人","暗黒騎士、聖騎士、ネクロマンサー、ドルイド、四天王、モブ、雑魚敵、中ボス、ラスボス、隠者"],
+  ["メカの人","アンドロイド、サイボーグ、人工知能、クローン、宇宙海賊、整備士、観測者、棄民、最終兵器、量産機"],
+  ["怪異の側","妖怪、百鬼、あやかし、モノノケ、神隠し戻り、境界人、半妖、呪われた者、憑き物、封印物"],
+  ["ケモ","犬耳、狐耳、兎耳、狼耳、竜角、尻尾、翼、鱗、肉球、蹄"],
+  ["髪型","マッシュ、ウルフ、ボブ、お団子、ハーフアップ、おさげ、編み込み、アップ、おろし髪、乱れ髪"],
+  ["髪色","茶髪、緑髪、紫髪、白髪、橙髪、灰髪、虹色髪、黒赤、金黒、地毛"],
+  ["目","糸目、猫目、赤目、金眼、碧眼、虚ろ目、光る目、二重、一重、切れ長"],
+  ["体格","長身、小柄、スレンダー、筋肉質、ぽっちゃり、色白、褐色、日焼け、猫背、童顔"],
+  ["身体","左利き、両利き、怪力、俊足、軟体、美声、音痴、大食い、小食、不眠"],
+  ["制服バリエ","学ラン、ブレザー、体操着、道着、袴、カーディガン、ベスト、赤リボン、名札、上履き"],
+  ["非日常の服","ドレス、ウェディング、着物、浴衣、スーツ、戦闘服、舞台衣装、旅装束、礼服、普段着"],
+  ["足元","ブーツ、ローファー、スニーカー、下駄、草履、ハイヒール、サイハイ、ルーズソックス、裸足、足袋"],
+  ["小物","リボン、カチューシャ、ヘアピン、チョーカー、帽子、手袋、ヘッドホン、懐中時計、お守り、生徒手帳"],
+  ["武器","日本刀、木刀、西洋剣、魔剣、弓、槍、杖、銃、鞭、盾"],
+  ["所持品","スマホ、傘、扇子、リュック、手帳、カメラ、ギター、文庫本、水筒、キーホルダー"],
+  ["能力","透視、予知、飛行、透明、再生、時間停止、瞬間移動、読心、硬化、バリア"],
+  ["印象","カリスマ、儚い、爽やか、陰がある、存在感、地味、華がある、落ち着き、危うい、親しみやすい"],
+  ["声質","アニメ声、低音、ハスキー、少年声、少女声、通る声、小さい声、早口、棒読み、名調子"],
+  ["言葉の癖","京ことば、博多弁、東北訛り、お嬢様口調、翻訳調、スラング、専門用語、軍事口調、赤ちゃん言葉、片言"],
+  ["仕草","腕組み、ウインク、舌出し、照れ笑い、上目遣い、流し目、頭ぽんぽん、袖を掴む、髪を耳にかける、ふくれっ面"],
+  ["弱点","虫嫌い、高所恐怖、閉所恐怖、乗り物酔い、カナヅチ、雨男、晴れ男、花粉症、寒がり、暑がり"],
+  ["価値観","自由人、規律、合理主義、理想主義、現実主義、義理堅い、効率厨、ロマンチスト、野心家、平穏志向"],
+  ["物語の役","主人公、ヒロイン、悪役、黒幕、脇役、狂言回し、語り部、案内役、犠牲、鍵"],
+  ["フラグ","死亡フラグ、生存フラグ、恋愛フラグ、友情フラグ、裏切りフラグ、復活フラグ、再会フラグ、バッドエンド、トゥルーエンド、ご都合主義"],
+  ["季節の記号","桜、向日葵、紅葉、雪、花火、七夕、月見、祭、海開き、初詣"],
+  ["場所","教室、図書室、保健室、部室、神社、喫茶店、ゲーセン、自室、終電、駅前"],
+  ["食事","弁当、カップ麺、ラーメン、カツ丼、カレー、おにぎり、スイーツ、駄菓子、深夜飯、コラボカフェ"],
+  ["飲み物","メロンソーダ、ラムネ、コーヒー牛乳、紅茶、日本茶、エナドリ、お酒、ココア、タピオカ、自販機コーヒー"],
+  ["遊び","ボドゲ、謎解き、脱出ゲーム、対戦ゲーム、協力プレイ、ソロプレイ、観戦勢、ルール説明役、ハウスルール、リセマラ"],
+  ["移動","自転車、原付、電車通学、夜行バス、徒歩、転送、使い魔に乗る、舟、車、ダッシュ"],
+  ["間合い","近接、中距離、後方支援、前衛、後衛、速攻、持久、一撃、牽制、逃走"],
+  ["パーティ","リーダー、切り込み役、盾役、回復役、斥候、知恵袋、新加入、離脱、作戦係、荷物持ち"],
+  ["成長","レベルアップ、転職、進化、才能開花、伸びしろ、カンスト、初期装備、隠れステ、成長限界、突破"],
+  ["状態異常","毒、麻痺、睡眠、沈黙、混乱、魅了、呪い、出血、火傷、スタン"],
+  ["強化","攻撃バフ、防御バフ、速度バフ、必殺バフ、継続回復、バリア展開、挑発、隠密、集中、幸運"],
+  ["アイテム","ポーション、エリクサー、解毒剤、地図、鍵束、宝箱、レア素材、ジャンク、手紙、形見"],
+  ["クエスト","依頼、討伐、護衛、探索、納品、緊急、隠しクエスト、時限、失敗、報酬"],
+  ["ギルド","受付嬢、依頼掲示板、酒場、鍛冶、宿屋、倉庫、貢献度、除名、昇格、新人"],
+  ["学園行事","席替え、球技大会、合唱コン、生徒会選挙、中間テスト、補習、居残り、朝礼、掃除当番、図書当番"],
+  ["日常の幸福","日向ぼっこ、猫と暮らす、昼寝、雨宿り、新刊日、再放送、録画、積みゲー、開封、初見"],
+  ["配信と原稿","配信者、VTuber、切り抜き、同接、スパチャ、コメント欄、サムネ、投稿、原稿、締め切り"],
+  ["二次創作","カップリング、解釈、夢、代理、健全、ギャグ、シリアス、何でもあり、版権、オリジナル"],
+  ["受け手の型","伏線回収、感動枠、笑い枠、熱血枠、切ない、日常派、バトル派、恋愛派、設定派、キャラ派"],
+  ["終わり方","完結、打ち切り、続編、外伝、前日譚、後日譚、IFルート、アナザー、最終回、余韻"],
+  ["題材","最強、追放もの、復讐譚、料理もの、恋愛もの、群像劇、一代記、お仕事もの、ロードもの、サスペンス"],
+  ["チームの空気","家族ぐるみ、ギスギス、ライバル集団、同期、上下関係、対等、阿吽の呼吸、以心伝心、孤立、居場所"],
+  ["名前の付き方","本名、通り名、仮名、幼名、称号、プレイヤー名、ハンドル、無銘、一字名、長い名前"],
+  ["局面","告白、再会、別れ、初対面、対決、共闘、逃亡、宴会、帰り道"]
+];
+
+var DATA_URA = [
+  ["色気","妖艶、色っぽい、しっとり、艶めく、悩ましい、うっとり、濡れ髪、振り向き、眼力、色香"],
+  ["魔性","魔性、妖女、麗人、色男、小悪魔、悪女、色仕掛け、翻弄、焦らし、弄ぶ"],
+  ["誘い","口説く、言い寄る、呼び止める、お誘い、悪戯、からかい、挑発、茶化す、意地悪な優しさ、甘い毒"],
+  ["大人の余裕","包容、姉御肌、兄貴分、世慣れ、場慣れ、余裕、リード、委ねさせる、対等、面倒見"],
+  ["夜の気質","夜型、宵っ張り、朝に弱い、深夜に冴える、オール、朝帰り、二度寝、寝起きが悪い、昼寝、短い眠り"],
+  ["酒の席","酒豪、ほろ酔い、晩酌、バーの常連、日本酒、ワイン通、ウイスキー、カクテル、飲み会の中心、酔いが早い"],
+  ["秘密","素性不明、過去が謎、二重生活、裏の名前、秘密主義、掴みどころがない、含み笑い、影がある、私生活が不明、訊かない約束"],
+  ["背徳","禁断、背徳、スリル好き、退廃、耽美、放蕩、規則破り、後ろめたさ、罪悪感が薄い、秘密の関係"],
+  ["視線","熱視線、伏し目、流し目、見つめ返し、目を逸らす、潤んだ瞳、色目、秋波、視線を外さない、目が合う"],
+  ["夜の声","囁き、耳打ち、掠れ声、吐息、鼻声、甘い声、低い声、名前を呼ぶ、黙って見る、寝息"],
+  ["距離","ゼロ距離、密着、一歩引く、一歩詰める、懐に入る、境界を守る、余白、隣の体温、向かい合う、背中合わせ"],
+  ["甘え","甘え上手、甘え下手、おねだり、すり寄り、べったり、泣きつく、甘え声、くっつき、甘やかし上手、甘えたがり"],
+  ["独占","独占、束縛、囲い、マーキング、独り占め、所有欲、嫉妬、焼きもち、詮索、焦燥"],
+  ["執着","執着、偏愛、未練、思慕、忘れられない、形見、思い込み、頑な、愛着、依存"],
+  ["支配","女王様、ご主人様、命令口調、主導権、手綱、主従、容赦なし、女主人、絶対、跪かせる"],
+  ["服従","従順、忠犬、献身、忠実、言いなり、従者、待つ身、許しを請う、しゅんとする、身を預ける"],
+  ["ご褒美","ご褒美、特別扱い、労われる、認められる、甘やかされる、頭を撫でられる、名で呼ばれる、耳元で褒められる、至福、悪い笑顔"],
+  ["叱責","叱られたい、厳しくされたい、お仕置き、正座、反省顔、仏頂面、黙る怒り、拗ねる、謝り上手、許されたい"],
+  ["尽くし","手料理、看病、お迎え、夜食、好みを覚える、先回り、待ち続ける、優先する、報われない、それでも尽くす"],
+  ["強がり","強がり、意地っ張り、泣き笑い、平気なふり、震える声、甘えられない、頼れない、本音を隠す、笑って流す、背中が語る"],
+  ["二面","昼の顔、夜の顔、仕事の顔、素顔、凛々しい、二人きり、酔いどれ、眠気で甘える、静かな怒り、嬉しいと喋る"],
+  ["愛情の出し方","言葉にする、態度で示す、手紙、贈り物、毎日言う、照れて言えない、冗談に紛らす、目で伝える、触れて伝える、行動が先"],
+  ["不安","返信待ち、既読、不在、夢に出る、袖を掴む、帰りたくない、時計を見る、ため息、名前を確認する、朝が来る"],
+  ["別れ","綺麗な引き際、未練がましい、さっぱり、友達に戻る、連絡を断つ、思い出を残す、前を向く、引きずる、別れ話が苦手、円満"],
+  ["信頼","背中を預ける、鍵を預ける、弱さを見せる、沈黙を共有、秘密を共有、部屋に招く、素顔を見せる、家族に紹介、スマホを見せる、名前を教える"],
+  ["夜の趣味","夜景、バー巡り、美術、観劇、深夜映画、ジャズ、古書、ドライブ、屋上、誰にも言わない散歩"],
+  ["香り","残り香、ムスク、香水、無香料、石鹸、髪の香り、移り香、香を焚く、強め、控え目"],
+  ["夜の衣装","スリット、背中開き、黒ドレス、赤ドレス、シャツ一枚、ガウン、ピンヒール、開いた襟、長い手袋、コートの下"],
+  ["大人の関係","恋人、愛人、元恋人、秘密の恋人、公認、理解者、飲み友達、相談相手、導き手、遊び相手"],
+  ["暮らし","同棲、別居、週末だけ、部屋が二つ、鍵を一つ、歯ブラシ、置き手紙、冷蔵庫、帰りが遅い、電気を残す"],
+  ["言葉の崩れ","言い淀む、敬語が崩れる、タメ口になる、呼び方が変わる、語尾が伸びる、声が低くなる、名前の響き、言いかけてやめる、冗談が増える、沈黙が甘い"],
+  ["触れ方","手をつなぐ、肩を寄せる、額を合わせる、髪を撫でる、頬に触れる、抱き寄せる、肩枕、指を絡める、袖を直す、コートを掛ける"],
+  ["嫉妬の細部","比べる、疑う、焦る、顔を見る、予定を聞く、笑っていない、取り繕う、本音の棘、後で謝る、謝れない"],
+  ["独占の言葉","僕だけ、私だけ、見て、名前を呼べ、帰るな、他を見るな、今日は僕の、今日は私の、印をつけたい、離すな"],
+  ["依存の型","共依存、片依存、離れられない、いないと不安、連絡が息、予定を空ける、自分を後回し、相手が世界、冷めるのが怖い、愛の確認"],
+  ["手放し","自由にしていい、束縛しない、待っている、追いすぎない、信じる、疑っても戻る、余白を残す、一人の時間、干渉しない、それでも隣"],
+  ["夜の仕事","夜勤、閉店後、接待、舞台のあと、配信のあと、原稿のあと、現場帰り、終電を逃す、タクシー、無人のオフィス"],
+  ["素性と過去","言えない過去、消した履歴、古い名前、街を変えた、人を変えた、縁を切った、まだ縛られている、許していない、許されたい過去、語らない過去"],
+  ["年齢の色気","年上、年下、同い年なのに、見た目より上、見た目より下、若々しい、貫禄、枯れた色気、初々しい大人、円熟"],
+  ["家庭の外側","人妻、未亡人、独身貴族、バツイチ、既婚者、秘密の妻、秘密の夫、籍だけ、同棲中、一人暮らし"],
+  ["夜の呼び方","下の名前、呼び捨て、ちゃんをやめる、君、あなた、俺の、私の、あだ名が変わる、フルネーム、名前を噛む"],
+  ["褒め方","目を見て褒める、小さな変化、髪を褒める、声を褒める、香りを褒める、今日の服、頑張りを見る、比べない、他言しない、あとで言う"],
+  ["ご褒美の中身","頭を撫でる、好きなものを買う、休みをあげる、膝枕、好物、賞賛、独占の時間、何度も名前、何もしない優しさ、翌朝もいる"],
+  ["嫉妬の誤魔化し","受け流す、本題をそらす、忙しいふり、スマホを伏せる、予定を盛る、友人の話、仕事の話、酒に逃げる、後で爆発、言わない選択"],
+  ["仲直り","先に謝る、謝るのが遅い、菓子折り、沈黙のあと、手を出す、いつもの店、メモ、既読をつける、電話一本、明日にする"],
+  ["記念日","覚えている、忘れる、自分から祝う、サプライズ、毎年同じ店、何もしない派、手紙派、写真派、二人の数え方、始まりの日"],
+  ["夜食","夜ラーメン、卵かけ、コンビニ、手料理の失敗、得意料理、味見、分け合う、食べさせる、残す、朝まで飲む"],
+  ["眠りの境界","電気を消す、豆電球、本を読む、スマホのまま、背を向けて寝る、抱き枕、不眠の夜、寝言、起きる時刻、起こさない"],
+  ["朝","起こす側、起こされる側、朝食を作る、コーヒーを置く、無言の朝、不機嫌、朝から優しい、急ぐ朝、名残、また夜"],
+  ["外出","並んで歩く、少し離れる、腕を組む、隠して歩く、公言する、写真に残す、残さない、知り合いに会う、紹介する、その場を逃げる"],
+  ["衣服の無言","袖を貸す、肩掛け、ボタンを留める、ネクタイ、髪を結う、口紅を落とす、香水を移す、サイズを知ってる、好みを外す、好みを当てる"],
+  ["褒める部位","手、声、姿勢、横顔、後ろ姿、歩き方、座り方、笑い方、考え込む顔、寝顔"],
+  ["色気の所作","髪を耳にかける、首を傾げる、唇を噛む、爪先、裾をつまむ、襟元、目配せ、指先が触れる、上目、息を止める"],
+  ["色気の空振り","空振り、気づかれない、照れて撤回、本気か冗談、相手が鈍い、自分も鈍い、勢いだけ、計算、計算が崩れる、結局素直"],
+  ["恋が下手","好意に鈍い、好意に敏感、落ちやすい、逃げやすい、駆け引き上手、駆け引き下手、脈を見落とす、脈なしに進む、相談ばかり、気持ちが後"],
+  ["恋の業","多情、一途、薄情を演じる、惚れっぽい、ロマンチスト、溺愛、愛情深い、積極、受け身、恋愛休止"],
+  ["三角","誰にも言えない、二人に甘い、選べない、選ばせない、見ている側、壊れかけ、公平を演じる、公平じゃない、名前を間違える、それでも残る"],
+  ["禁じた間柄","師弟の線、上司と部下、友人の人、元の元、敵同士、表では他人、同じ屋根、世話する関係、守る契約、越えてはいけない"],
+  ["独占の失敗","逃げられる、信頼を失う、自分を嫌う、相手が黙る、謝るタイミング、束縛を解く、それでも不安、学びかける、同じことをする、手放す練習"],
+  ["夜の街","ネオン、終電、屋台、近道、遠回り、雨の歩道、相合傘、一つのイヤホン、何も話さない、まだ歩く"],
+  ["音楽","同じ曲、イヤホン分け、カラオケで本音、歌わない、鼻歌、ピアノ、レコード、深夜ラジオ、相手の曲順、一曲目"],
+  ["写真","撮られるのが嫌い、撮る側、アルバム、消す、鍵フォルダ、印刷する、額に入れない、待ち受け、顔を隠す、横顔だけ"],
+  ["便り","便箋、メッセージ、既読をためらう、長文、一言、スタンプだけ、電話派、顔を見て言う、夜に送る、朝に送る"],
+  ["金と夜","奢る、奢られる、割り勘、見栄、倹約、高額な贈り物、手作り、金の話を避ける、払う矜持、受け取らない"],
+  ["仕事の顔","有能、冷たい上司、甘い部下、切替が上手い、切替が下手、仕事に逃げる、人に逃げる、評価されたい、評価を避ける、肩書きを脱ぐ"],
+  ["家での顔","だらし、綺麗好き、料理当番、片付けない、音楽をかけない、照明が暗い、照明が明るい、来客が嫌い、来客をもてなす、一人の時間が要る"],
+  ["身だしなみ","風呂が長い、シャワー派、香を変える、爪、髭、髪を乾かす、鏡を見る、鏡を見ない、疲れを隠す、疲れを見せる"],
+  ["睡眠の癖","寝言で名前、眠れない夜、添い寝できない、添い寝したい、電気必須、真っ暗、枕の位置、起きる前に見る、夢を話す、夢を話さない"],
+  ["具合が悪い","弱音を吐かない、熱を隠す、薬を飲まない、看病が上手い、看病が下手、休ませたい、休まない、粥、額、朝には嘘"],
+  ["季節の夜","夏の夜、冬のコート、春の夜風、秋の酒、梅雨の部屋、花火、紅葉、雪の帰り道、正月の二人、何もしない祝日"],
+  ["旅","知らない街、仮の名前、片道、戻る切符、窓側、夜行、朝の駅、写真を撮らない、地図を捨てる、また来ると言わない"],
+  ["車の夜","助手席、運転、音楽をかける、話す、話さない、止まらない、海まで、駐車場、エンジンを切る、まだ帰らない"],
+  ["雨","一本の傘、濡れる、貸す傘、返さない傘、雨音、部屋に籠る、窓、髪が湿る、雨の匂い、止むまで"],
+  ["月","満月、三日月、新月、眺める人、見ないふり、屋上の月、縁側の月、月が嫌い、月の別名、雲に隠す"],
+  ["花","薔薇、百合、彼岸花、勿忘草、花を贈る、花が苦手、一輪、枯らす、活ける、名前を知らない花"],
+  ["動物","黒猫、犬に好かれる、動物に好かれない、飼えない、写真のペット、保護、夜道の猫、名をつけない、手を出さない、それでも餌"],
+  ["鏡","鏡を避ける、長く見る、誰かと比べる、化粧を落とす、素顔の確認、割れないように、写真と違う、年齢を見る、笑ってみる、もう見ない"],
+  ["服の好み","黒が多い、白が多い、赤を一点、地味め、派手め、隠す、見せる、サイズぴったり、だぶだぶ、相手に合わせる"],
+  ["石","真珠、黒曜、石榴、金、銀、石を嫌う、形見の石、安価な石、肌に合う石、外さない指輪"],
+  ["時計","遅れる時計、進む時計、外す、贈られた時計、夜だけ見る、朝は見ない、約束を守る、約束に遅れる、時間に厳しい、時間を忘れる"],
+  ["食事の席","向かい席、隣席、カウンター、個室、静かな店、騒がしい店、予約、飛び込み、好物の店、新しい店"],
+  ["味","甘党、辛党、苦いものが好き、薄い味、濃い味、酒に合う、翌朝の味、相手の分、自分の分を譲る、完食"],
+  ["会話の間","間が上手い、間が怖い、先に話す、先に聞く、話を奪わない、話を奪う、相槌、質問、答えない、答えるまで待つ"],
+  ["秘密の共有","一つだけ話す、全部話す、話して後悔、守られる、漏らされる、漏らさない、同じ秘密、重い秘密、軽い秘密、名前だけの秘密"],
+  ["嘘","上手な嘘、下手な嘘、つかない、つかれる、見破る、見破らないふり、方便、本音の嘘、沈黙の嘘、あとで本当"],
+  ["嫉妬の対象","仕事、友人、過去、夢、才能、時間、眠れること、自由、笑っている理由、名前を呼ばれる数"],
+  ["守り方","前に出る、後ろにいる、黙って守る、条件つき、無条件、自分を削る、削らせない、距離で守る、名前を隠す、世話しすぎる"],
+  ["壊れ方","笑って壊れる、黙って壊れる、怒る、泣く、仕事が増える、連絡が減る、酒が増える、綺麗に片づける、部屋が荒れる、誰にも言わない"],
+  ["直し方","時間に任せる、謝罪、距離を置く、同じ場所、新しい場所、第三者、手紙で直す、何もしない、繰り返す、一度だけ"],
+  ["夜の哲学","愛は重い、愛は軽い、自由が先、人が先、信じない、信じたい、捨てない、捨てられる前提、名前を残す、跡を残さない"],
+  ["色気の失敗","噛む、転ぶ、声が裏返る、照れが勝つ、タイミング最悪、服が引っかかる、言葉が出ない、目が泳ぐ、それでも魅力、不器用な色気"],
+  ["不器用な愛情","贈り物がずれる、料理がしょっぱい、過保護、放置に見える、言ってほしい、言わなくていい、行動が大きい、言葉が小さい、逆に小さい、両方下手"],
+  ["大人の初々しさ","初めて好き、久々に好き、慣れないデート、店を調べすぎ、服を新調、鏡が多い、友達に相談、相談できない、早口になる、無口になる"],
+  ["関係の名前","恋人と呼ばない、恋人と呼ばれたい、曖昧、定義しない、定義したがる、公の関係、私的な関係、仮の関係、一番、遊びではない"],
+  ["本命","本命、片想いの本命、隠した本命、遅れて気づく、最初から、比べてしまう、序列をつけない、名前が先に出る、予定が空く、他が霞む"],
+  ["遊びと本気","遊び上手、遊び下手、本気になる、なれない、線を引く、線を越える、後悔、後悔しない、優しい遊び、残酷な遊び"],
+  ["終わらせない","区切りが嫌い、区切りが上手い、続きを匂わせる、続きを断つ、また会う、会わない、季節で戻る、年に一度、夢の中だけ、物語の外"],
+  ["余韻","空いた席、洗い物、二つのカップ、消したライト、開いた本、未読、置き傘、プレイリスト、名前の残響、残り火"],
+  ["朝の決断","残る、帰る、起こす、静かに出る、朝食、何も言わない、また夜と言う、言わない、鍵を置く、鍵を返す"],
+  ["裏の一言","好き、嫌いと言えない、こっちを見て、触れて、名前、今夜だけ、明日も、嘘、本当"]
+];
+
+var DATA_CHAOTIC = [
+  ["手","長い指、冷たい指先、ペンだこ、手袋の手、薬指、赤い爪、骨ばった手、震える手、戦う手、差し出す手"],
+  ["声","低音ボイス、ハスキー、甘い声、凛とした声、囁き声、寝起き声、棒読み、名調子、掠れ声、戦闘ボイス"],
+  ["匂い","石鹸、インク、雨上がり、鉄の匂い、花の匂い、コーヒー、古い本、煙、潮、残り香"],
+  ["髪","毛先、つむじ、濡れ髪、解いた髪、結った髪、かき上げ、寝癖、光る髪、重い髪、風の髪"],
+  ["目","瞳の色、まつげ、目元のほくろ、切れ長、見つめる目、涙ぐむ目、笑う目、殺気の目、虚ろ、星の瞳"],
+  ["唇","口角、犬歯、赤い唇、噛み唇、薄い唇、言葉少な、早口の口、歌い口、毒舌の口、甘い口"],
+  ["首筋","首の傾き、喉、耳裏、鎖骨の窪み、うなじ、高い襟、開いた襟、吐息がかかる、横顔の首、肩の線"],
+  ["背と腰","背筋、腰のくびれ、背骨、肩甲骨、反り腰、丸めた背、戦場の背中、守る背中、振り向く背、コートの背"],
+  ["脚線","脚のライン、膝、足首、ふくらはぎ、太もも、素足、ブーツの脚、正座の脚、駆ける脚、組んだ脚"],
+  ["指先","爪の形、爪の色、指先の温度、器用さ、弦だこ、万年筆だこ、指輪の跡、指差し、爪を隠す、血判の指"],
+  ["肌","透明感、ほくろ、日焼け跡、頬の赤、傷あと、鱗の残滓、人形の肌、機械の継ぎ目、青白い、灼けない"],
+  ["体温","熱い額、湯上がり、毛布、息の白さ、掌の熱、炎の体温、氷の体温、鉄の体温、夜の体温、冷めた掌"],
+  ["表情","照れ顔、拗ね顔、本気の顔、泣き我慢、驚き顔、勝ち顔、作り笑い、素の顔、覚醒顔、死に際の演技"],
+  ["笑い","くすり、高笑い、含み笑い、声を殺す、鼻で笑う、目で笑う、肩を震わす、笑いが崩れる、勝利の笑い、泣き笑い"],
+  ["寝顔","微睡み、枕を抱く、毛布に潜る、浅い眠り、夢を見る、寝言が多い、すぐに起きる、起きれない、添い寝、仮眠"],
+  ["白と黒","白シャツ、黒ワンピ、喪服、白コート、黒コート、白の軍服、黒の礼服、生成り、墨色、月白"],
+  ["ゴシック","黒レース、ベルベット、コルセット、十字架、薔薇、蝙蝠、蜘蛛の巣、棺の意匠、骨の意匠、燭台"],
+  ["サイバー","ネオンライン、LEDマスク、ホロ投影、電子刺青、光る瞳、接続端子、透ける装甲、警告色、無音駆動、非常停止"],
+  ["スチーム","真鍮ゴーグル、歯車、蒸気、懐中時計、革ベルト、飛行帽、銅管、煤、圧力計、発条"],
+  ["和洋","浴衣ドレス、袴スカート、着物コート、帯、足袋ブーツ、簪、紋付、羽織、ステッキ刀、和ゴスロリ"],
+  ["宗教衣","修道服、神父服、巫女装束、袈裟、司祭衣、ロザリオ、数珠、頭巾、白装束、祭具"],
+  ["軍装","軍服、学生軍、白衣の軍、制帽、マント軍服、儀仗、略装、泥の軍服、将校コート、叛旗"],
+  ["仮面","狐面、猫面、鬼面、般若、能面、半面、仮面舞踏、ガスマスク、目隠し布、素顔を隠す"],
+  ["翼角尾","黒翼、白翼、蝙蝠翼、片翼、悪魔の角、竜角、羊角、悪魔の尾、竜尾、光輪"],
+  ["眼帯と包帯","黒眼帯、白眼帯、腕の包帯、首の包帯、三角巾、眼帯の下、古傷、縫い跡、義眼、空の袖"],
+  ["頭の装備","ティアラ、王冠、花冠、魔女帽子、ベレー、フード、角飾り、ヘッドホン、髪飾り、光の輪"],
+  ["首の装備","チョーカー、鈴、錠、リボン、真珠、鎖、護符、呼び鈴、喉当て、開いた喉"],
+  ["手の装備","長手袋、指抜き、革手袋、レース手袋、アームカバー、手甲、指輪の連、腕輪、封印の腕輪、血判"],
+  ["脚の装備","サイハイソックス、ガーター、網タイツ、アンクレット、脚甲、踵の鈴、編み上げ靴、片足は裸足、静かな靴音、響く靴音"],
+  ["特殊衣","ナース、メイド、バニー、キャットスーツ、レオタード、戦闘メイド、修道騎士、アイドル装甲、パジャマ鎧、エプロンだけ"],
+  ["炎と氷","黒炎、蒼炎、凍てつく、融ける、熱線、吹雪、灯火、業火、霜、心火"],
+  ["雷と光","落雷、電光、閃光、残光、偏光、闇を割る、目を焼く、帯電、静電気、オーロラ"],
+  ["影","影渡り、影縫い、影の手、影に溶ける、影を残す、影がない、影が厚い、影の声、影の契約、影踏み"],
+  ["鏡","鏡渡り、鏡写し、映らない、鏡の向こう、割れ鏡、写し身、鏡の声、鏡の扉、偽りの反射、本当の顔"],
+  ["夢","夢渡り、夢喰い、夢日記、正夢、悪夢耐性、夢で会う、覚めない、夢の残り香、夢判断、二度寝の夢"],
+  ["血の契約","血の署名、血の絆、渇き、夜目、牙、貧血、緋色の瞳、血を嫌う、血を扱う、契約の傷"],
+  ["獣化","耳が立つ、尾が出る、爪、牙が伸びる、嗅覚、満月、本能、毛、瞳孔、言葉を失う"],
+  ["植物化","花が咲く、蔦、棘、蜜、花粉、根を張る、季節で色づく、葉が落ちる、温室が必要、種を残す"],
+  ["機械化","機械腕、レンズ眼、歯車の心、蒸気の息、電流、演算、記録、錆、油、再起動"],
+  ["人形化","関節、陶器の肌、糸、巻き鍵、オルゴール、表情が止まる、球体関節、ひび、修復、持ち主"],
+  ["幽霊化","透ける、壁抜け、声だけ、写真に映らない、足音がない、冷気、未練で残る、成仏できない、呼び出される、境界に立つ"],
+  ["不死","不死、傷が消える、老化しない、疲れ知らず、不眠不休、絶食、死に損ない、何度目かの生、永遠の退屈、死ねない体"],
+  ["時間術","加速、減速、停止、巻き戻し、未来視、過去視、ループ、時限発火、加齢停止、遅刻無効"],
+  ["空間術","瞬間移動、圧縮、拡張、障壁無視、場所交換、距離を盗む、浮遊、落下しない、異界への扉、帰れない"],
+  ["召喚","精霊、魔獣、武器を呼ぶ、契約獣、召喚陣、代償あり、失敗作、暴走召喚、複数契約、名を呼べば来る"],
+  ["治癒と毒","自己治癒、他者治癒、解毒、毒生成、眠り毒、麻痺毒、毒耐性、毒の花、手当て、治せない傷"],
+  ["魅了","瞳で惹く、声で惹く、香りで惹く、逆に引く、魅了無効、恋に落ちる側、落とす側、一度だけ、解呪、余韻が残る"],
+  ["精神","読心、暗示、記憶改変、感情共有、集中、パニック付与、冷静付与、夢への誘導、言葉が刃、沈黙を強いる"],
+  ["感覚","超聴覚、超視覚、超嗅覚、嘘察知、殺気察知、気配消し、暗闇で見える、音が見える、色が聞こえる、痛みが薄い"],
+  ["物理の冗談","磁力、超重量、超軽量、摩擦ゼロ、弾力、硬化、切断、粉砕、粘着、無音"],
+  ["巨大と微小","巨大化、縮小化、手のひらサイズ、巨人体質、部屋に入らない、ポケットに入る、質量そのまま、声だけ大きい、影だけ巨大、元に戻れない"],
+  ["変成","擬態、声色、顔を変える、年齢の見た目、性別の見た目、他人の顔、一瞬だけ、癖は隠せない、鏡だけ本音、替えが効かない"],
+  ["分身","影分身、鏡分身、夢分身、一人増える、意思が割れる、本体はどれ、同時に行動、片方が寝る、融合、残滓"],
+  ["異形","第三の目、腕が増える、髪が意思、舌が長い、耳が長い、翼が生える、角が痛む、触れる影、骨が鳴る、名前を忘れる"],
+  ["禁呪","禁呪、使用回数、反動、封印中、解禁条件、対価は記憶、対価は声、対価は名前、誰にも言うな、最後の一手"],
+  ["禁書","禁書、羊皮紙、封印の書、写本、焚かれた本、読むと変わる、頁が欠けている、著者不明、奥付がない、夜に開く"],
+  ["結社","秘密結社、合言葉、仮面集会、入会の儀、紋章、脱退不可、二重スパイ、末端、幹部、名もなき会員"],
+  ["異端","異端、破門、異教、偶像、聖と俗、問いを禁止、信じない者、信じすぎる者、改宗、沈黙の誓い"],
+  ["塔と部屋","高塔、鍵のかかった部屋、屋根裏、地下室、隠し部屋、窓辺、戻れない扉、開いてはいけない、一つの椅子、誰かの気配"],
+  ["迷宮","迷い体質、地図を信用しない、隠し通路、案内人、出口嫌い、回廊、同じ曲がり角、壁のこちらの声、落ちない床、中心"],
+  ["廃墟","廃城、廃村、廃線、廃校舎、探索好き、写真に残す、住みつく、案内板がない、苔、風の音"],
+  ["見世物","サーカス、空中ブランコ、綱渡り、奇術、猛獣、団長、花形、裏方、客席の闇、幕が下りない"],
+  ["深海","深海、沈船、潮騒、霧笛、海蛇、人魚の反転、水圧、光が届かない、浮かばない、港に帰れない"],
+  ["天文","ブラックホール、彗星、流星群、新星、天文台、望遠鏡、無名星、落ちる星、二重星、長い夜"],
+  ["劇場","舞台裏、楽屋、緞帳、スポット、代役、主演、脚本にない台詞、客がいない、千秋楽、幽霊役"],
+  ["標本","標本室、蝶、骨格、瓶、ラベル、採集、ピン、欠けた標本、生きた標本、名前の間違い"],
+  ["骨格","鎖骨が浮く、華奢な骨、骨太、美しい顎、手の骨、翼の骨、欠けた骨、金の骨、鳴る骨、骨の装飾"],
+  ["人形師","人形師、ビスク、フランス人形、操り糸、腹話術、ドールハウス、修理、目を入れる、髪を植える、持ち主を選ぶ"],
+  ["庭の闇","毒の庭、茨、温室、枯れ庭、夜咲き、黒い花、庭師、蔓、実を食べない、門が開かない"],
+  ["天候使い","雨を呼ぶ、雷を呼ぶ、霧を連れる、風を切る、雪を止める、晴れを妬む、嵐の目、虹を嫌う、湿気、乾いた雷"],
+  ["香と煙","線香、伽羅、白檀、煙管、香炉、紫煙、無香、強すぎる香、記憶の香、消えない煙"],
+  ["運命","宿命、因縁、抗う、従う、予言、予言を嫌う、赤い糸、切れた糸、星の下、選択を後悔"],
+  ["呪い","呪われた家、呪われた名、呪われた武器、言葉の呪い、視線の呪い、解ける条件、掛けた側、掛けられた側、連鎖、笑いながら呪う"],
+  ["収集","収集癖、一点物、限定、欠けが嫌い、秘蔵、見せびらかす、誰にも見せない、偽者を見抜く、最後の一つ、ラベル魔"],
+  ["終末","黄昏、滅びの美、最後の一人、見届ける、終わった後の花、止まない鐘、空の色、記録係、避難しない、名前を残す"],
+  ["街の裏","路地、終電後、ネオン街、閉店後、屋上の水塔、高架下、知らない駅、終夜、朝までの距離、待ちぼうけ"],
+  ["学校の裏","夜の校舎、使わない教室、旧校舎、プールの夜、音楽室、放送室、無人の運動場、消えた部室、届かない呼び出し、七不思議の核"],
+  ["戦場の残響","休戦、敗走、勝って虚しい、名もなき兵、旗、喇叭、壕、手紙が届かない、勲章、帰営"],
+  ["神との契約","神託、供物、無視される祈り、応える神、小さな神、土地神、忘れられた神、新しい神、神の失敗、人間の側"],
+  ["悪魔の契約","契約書、魂、但し書き、抜け道、期限、更新、違約、悪魔のユーモア、人間の悪知恵、署名"],
+  ["カオスの花","黒薔薇、黒百合、彼岸花、曼珠沙華、トリカブト、鈴蘭、烏、黒蝶、月蝕、日蝕"],
+  ["禁じられた色","真紅、漆黒、鉛白、黄金、錆色、骨色、血の色、ネオン紫、退色、色がない"],
+  ["禁じられた音","壊れたオルゴール、鐘、ノイズ、音が死ぬ、心音、頁の音、靴音だけ、遠い合唱、逆再生、自分の名前"],
+  ["数字の呪","四、十三、零、無限、循環、数え間違い、一つ多い、一つ足りない、素数、名前の画数"],
+  ["失敗した実験","暴走、融合失敗、分離失敗、記憶混線、番号落ち、試作品、廃棄予定、データ欠損、再実験、観察日誌"],
+  ["研究者","白衣の夜、倫理は後回し、被験者、観察者、記録魔、仮説に恋する、反証が好き、学会を嫌う、地下実験、成果を隠す"],
+  ["歪んだ騎士","誓いが重い、主を選べない、剣が泣く、跪いたまま、叛旗の騎士、無銘の騎士、夜だけの騎士、守る相手が敵、鎧が脱げない、兜の中"],
+  ["魔女の家","釜、箒、使い魔の不満、契約の猫、月の薬、失敗の薬、客を試す、森が動く、帰り路を消す、茶は出す"],
+  ["吸血鬼の日常","昼が苦手、招待が要る、鏡が苦手、傘が必須、血よりコーヒー、古い金、新しい音楽、棺はベッド、蝙蝠が恥ずかしい、人間の友達"],
+  ["天使の不適合","落ちかけ、片羽、職務放棄、人間に甘い、規則が嫌い、羽の手入れ、地上の食事、祈られない、笑ってはいけない、それでも守る"],
+  ["魔王の暇","部下の報告、勇者待ち、城が広すぎる、趣味に走る、名を隠す、四天王不足、隣国、税、召喚されすぎ、隠居したい"],
+  ["勇者の疲れ","選ばれた、辞退したい、パーティ不和、伝説が重い、町の期待、回復不足、休む勇気、本名で呼ばれたい、魔王と話す、帰りたい"],
+  ["モブの反逆","背景のはず、名前がついた、死なないモブ、二度目の登場、主役を見る、台詞が一回、旗を持つ、生き残る、語り部になる、物語を降りる"],
+  ["悪役の美学","負け台詞、高笑いの練習、衣装予算、部下を可愛がる、主役に似る、理由がある悪、理由がない悪、途中下車、最終回に立つ、観客の味方"],
+  ["解釈の衝突","原作と違う、二次が本体、公式が黙る、担当が重い、カップリング戦争、平和的解釈、攻撃的考察、ネタバレ爆弾、最終回後、読み違い"],
+  ["システムの穴","セーブできない、ロードで変わる、フラグ欠落、選択肢が嘘、コンティニュー、周回で覚えている、バグ技、裏技、デバッグ部屋、管理者"],
+  ["メタ","第四の壁、読まれている、描かれている、名前を知っている、次回予告、字幕、コマの外、余白、語り手と喧嘩、終わりを拒否"],
+  ["境界の職業","境界守、渡し守、墓守、灯台守、夜警、道標役、記録官、削除人、名付け人、終わらせ屋"],
+  ["食卓の異界","食べられない料理、永遠の宴、毒見、好物が呪具、一緒に食べると、空腹がない、味がしない、記憶の味、最後の食事、分け合う"],
+  ["カオスのしるし","黒太陽、黒い月、逆さ時計、鳴らない鐘、開かない本、名前のない扉、二度目の影、笑う肖像、終わらない夜"]
+];
+
+var HUES = ["#c2457a","#d97706","#0e7c86","#6d4fc2","#b8862b","#2f7d4f","#2563eb","#9333ea","#be3455","#0f766e"];
+var HUES_URA = ["#d98aa5","#cfa15f","#b39dd1","#cc7d92","#a3b18a","#8fb0c2","#cf8a6b","#bd9478","#c98aa8","#93a8c9"];
+var HUES_CHAOTIC = ["#b18cff","#67e8f9","#f0abfc","#93c5fd","#6ee7b7","#fcd34d","#fda4af","#c4b5fd","#5eead4","#f9a8d4"];
+var DECKS = { omote: DATA_OMOTE, ura: DATA_URA, chaotic: DATA_CHAOTIC };
+var SIDES = ["omote", "ura", "chaotic"];
+var SIDE_LABEL = { omote: "表", ura: "裏", chaotic: "混" };
+var SIDE_HUES = { omote: HUES, ura: HUES_URA, chaotic: HUES_CHAOTIC };
+
+function groupFor(ci, side){
+  if (side === "ura") return "裏モード";
+  if (side === "chaotic") return "カオティック";
+  return ci < 9 ? "定番" : ci < 19 ? "マニアック" : ci < 24 ? "界隈" : ci < 29 ? "伝奇" : ci < 39 ? "ジャンル" : "拡張";
+}
+function buildCards(data, side){
+  var list = [];
+  var hues = SIDE_HUES[side];
+  data.forEach(function(row, ci){
+    var group = groupFor(ci, side);
+    row[1].split("、").forEach(function(name){
+      var no = list.length + 1;
+      list.push({ id: side + "-" + no, no: no, name: name, cat: row[0], group: group, hue: hues[ci % hues.length], side: side });
+    });
+  });
+  return list;
+}
+var BASE_CARDS = {
+  omote: buildCards(DATA_OMOTE, "omote"),
+  ura: buildCards(DATA_URA, "ura"),
+  chaotic: buildCards(DATA_CHAOTIC, "chaotic")
+};
+var EXISTING_NAMES = {};
+SIDES.forEach(function(side){
+  BASE_CARDS[side].forEach(function(c){ EXISTING_NAMES[c.name] = true; });
+});
+var CAT_INDEX = { omote: {}, ura: {}, chaotic: {} };
+SIDES.forEach(function(side){
+  DECKS[side].forEach(function(row, ci){ CAT_INDEX[side][row[0]] = ci; });
+});
+
+/* User-added keywords: kept in this browser only, joined into the draw pool. */
+var CUSTOM_KEY = "300shu-xing-kadogemu:custom-keywords:v1";
+var CUSTOM_MAX_LEN = 20;
+function makeCustomCard(name, cat, side){
+  var ci = CAT_INDEX[side][cat];
+  var hues = SIDE_HUES[side];
+  return {
+    id: "custom-" + side + "-" + encodeURIComponent(name),
+    no: null, name: name, cat: cat, group: "追加キーワード",
+    hue: hues[(ci || 0) % hues.length], side: side, custom: true
+  };
+}
+function isCustomNameTaken(name, pool){
+  if (EXISTING_NAMES[name]) return true;
+  return SIDES.some(function(side){
+    return pool[side].some(function(c){ return c.name === name; });
+  });
+}
+function loadCustomCards(){
+  var pool = { omote: [], ura: [], chaotic: [] };
+  var raw = null;
+  try { raw = window.localStorage.getItem(CUSTOM_KEY); } catch(e){ return pool; }
+  if (!raw) return pool;
+  var parsed;
+  try { parsed = JSON.parse(raw); } catch(e){ return pool; }
+  SIDES.forEach(function(side){
+    var rows = parsed && Array.isArray(parsed[side]) ? parsed[side] : [];
+    rows.forEach(function(row){
+      if (!row || typeof row.name !== "string" || typeof row.cat !== "string") return;
+      var name = row.name.trim();
+      if (!name || name.length > CUSTOM_MAX_LEN) return;
+      /* Keep keywords whose category was renamed/removed in a deck
+         revision: they stay drawable and are listed under the old
+         category name (see appendDeck). */
+      if (isCustomNameTaken(name, pool)) return;
+      pool[side].push(makeCustomCard(name, row.cat, side));
+    });
+  });
+  return pool;
+}
+var customCards = loadCustomCards();
+function saveCustomCards(){
+  try {
+    var saved = {};
+    SIDES.forEach(function(side){
+      saved[side] = customCards[side].map(function(c){ return { name: c.name, cat: c.cat }; });
+    });
+    window.localStorage.setItem(CUSTOM_KEY, JSON.stringify(saved));
+    return true;
+  } catch(e){ return false; }
+}
+function computePools(){
+  var pools = {};
+  SIDES.forEach(function(side){
+    pools[side] = BASE_CARDS[side].concat(customCards[side]);
+  });
+  pools.mix = pools.omote.concat(pools.ura, pools.chaotic);
+  return pools;
+}
+var CARDS = computePools();
+var mode = "omote";
+var cards = CARDS[mode];
+
+var handEl = document.getElementById("hand");
+var comboEl = document.getElementById("combo");
+var metaEl = document.getElementById("comboMeta");
+var drawBtn = document.getElementById("drawBtn");
+var drawCountEl = document.getElementById("drawCount");
+var toastEl = document.getElementById("toast");
+var leadDescEl = document.getElementById("leadDesc");
+var totalCountEl = document.getElementById("totalCount");
+var catCountEl = document.getElementById("catCount");
+var summaryLabelEl = document.getElementById("summaryLabel");
+var deckSummaryEl = document.getElementById("deckSummary");
+var omoteBtn = document.getElementById("omoteBtn");
+var uraBtn = document.getElementById("uraBtn");
+var chaoticBtn = document.getElementById("chaoticBtn");
+var mixBtn = document.getElementById("mixBtn");
+var modeBtns = { omote: omoteBtn, ura: uraBtn, chaotic: chaoticBtn, mix: mixBtn };
+var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+var slots = [];   // {el, card, keep}
+var draws = 0;
+var busy = false;
+
+function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+function pad(n){ return ("00" + n).slice(-3); }
+function numberLabel(c){
+  if (c.custom){
+    if (c.side === "omote") return mode === "mix" ? "表・追加" : "追加";
+    return SIDE_LABEL[c.side] + "・追加";
+  }
+  return c.side === "omote" ? "No." + pad(c.no) : SIDE_LABEL[c.side] + c.no;
+}
+
+function buildSlots(){
+  for (var i = 0; i < 6; i++){
+    var slot = document.createElement("div");
+    slot.className = "slot";
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "card flipped";
+    btn.setAttribute("aria-pressed", "false");
+    btn.innerHTML =
+      '<span class="face front">' +
+        '<span class="keep">KEEP</span>' +
+        '<span class="top"><span class="no"></span><span class="side"></span><span class="pip"></span></span>' +
+        '<span class="cat"></span>' +
+        '<span class="attr"></span>' +
+        '<span class="group"></span>' +
+      '</span>' +
+      '<span class="face back"><span class="mark">属</span></span>';
+    (function(idx){
+      btn.addEventListener("click", function(){
+        if (busy || !slots[idx].card) return;
+        slots[idx].keep = !slots[idx].keep;
+        slots[idx].el.setAttribute("aria-pressed", String(slots[idx].keep));
+        paint(slots[idx]);
+        updateSummary();
+      });
+    })(i);
+    slot.appendChild(btn);
+    handEl.appendChild(slot);
+    slots.push({ el: btn, card: null, keep: false });
+  }
+}
+
+function paint(slot){
+  var c = slot.card;
+  slot.el.style.setProperty("--hue", c.hue);
+  slot.el.classList.toggle("is-ura", c.side === "ura");
+  slot.el.classList.toggle("is-chaotic", c.side === "chaotic");
+  slot.el.classList.toggle("is-omote", c.side === "omote");
+  slot.el.classList.toggle("is-custom", !!c.custom);
+  slot.el.querySelector(".no").textContent = numberLabel(c);
+  slot.el.querySelector(".side").textContent = SIDE_LABEL[c.side];
+  slot.el.querySelector(".cat").textContent = c.cat;
+  var attr = slot.el.querySelector(".attr");
+  attr.textContent = c.name;
+  attr.className = "attr" + (c.name.length >= 8 ? " xlong" : c.name.length >= 6 ? " long" : c.name.length === 5 ? " l5" : c.name.length === 4 ? " l4" : "");
+  slot.el.querySelector(".group").textContent = c.group;
+  slot.el.setAttribute("aria-label", (mode === "mix" ? SIDE_LABEL[c.side] + "のカード、" : "") + numberLabel(c) + " " + c.name + "（" + c.cat + "）" + (slot.keep ? "、キープ中" : "。タップでキープ"));
+}
+
+function pick(excludeIds, count){
+  var pool = cards.filter(function(c){ return excludeIds.indexOf(c.id) === -1; });
+  for (var i = pool.length - 1; i > 0; i--){
+    var j = Math.floor(Math.random() * (i + 1));
+    var t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+  }
+  return pool.slice(0, count);
+}
+
+function updateSummary(){
+  var parts = slots.map(function(s){
+    if (!s.card) return "？";
+    var tagClass = { omote: "tagOmote", ura: "tagUra", chaotic: "tagChaotic" }[s.card.side];
+    var tag = mode === "mix"
+      ? '<span class="tag ' + tagClass + '">' + SIDE_LABEL[s.card.side] + "</span>"
+      : "";
+    if (s.card.custom) tag += '<span class="tag tagCustom">追加</span>';
+    return tag + esc(s.card.name);
+  });
+  comboEl.innerHTML = parts.join('<span class="sep">×</span>');
+  var kept = slots.filter(function(s){ return s.keep; }).length;
+  var cats = [];
+  slots.forEach(function(s){ if (s.card && cats.indexOf(s.card.cat) === -1) cats.push(s.card.cat); });
+  var mixCount = "";
+  if (mode === "mix"){
+    var counts = SIDES.map(function(side){
+      return SIDE_LABEL[side] + slots.filter(function(s){ return s.card && s.card.side === side; }).length + "枚";
+    });
+    mixCount = counts.join("・") + "　・　";
+  }
+  metaEl.textContent = mixCount + cats.join(" ／ ") + (kept ? "　・　" + kept + "枚キープ中" : "");
+}
+
+function setBusy(v){
+  busy = v;
+  drawBtn.disabled = v;
+  Object.keys(modeBtns).forEach(function(key){ modeBtns[key].disabled = v; });
+}
+
+function draw(){
+  if (busy) return;
+  setBusy(true);
+  draws++;
+  drawCountEl.textContent = draws;
+
+  var keptIds = slots.filter(function(s){ return s.keep && s.card; }).map(function(s){ return s.card.id; });
+  var targets = slots.filter(function(s){ return !(s.keep && s.card); });
+  var fresh = pick(keptIds, targets.length);
+  targets.forEach(function(slot, i){ slot.card = fresh[i]; });
+
+  var flipIn = function(){
+    targets.forEach(function(slot, i){
+      setTimeout(function(){
+        paint(slot);
+        slot.el.classList.remove("flipped");
+        if (i === targets.length - 1){
+          setTimeout(function(){ setBusy(false); updateSummary(); }, reduced ? 0 : 350);
+        }
+      }, reduced ? 0 : i * 130);
+    });
+    if (!targets.length){ setBusy(false); updateSummary(); }
+  };
+
+  var anyShown = targets.some(function(s){ return s.card; });
+  if (anyShown && !reduced){
+    targets.forEach(function(slot, i){
+      setTimeout(function(){ slot.el.classList.add("flipped"); }, i * 70);
+    });
+    setTimeout(flipIn, targets.length * 70 + 340);
+  } else {
+    flipIn();
+  }
+  updateSummary();
+}
+
+var toastTimer = null;
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, 2200);
+}
+
+drawBtn.addEventListener("click", draw);
+
+document.getElementById("clearKeepBtn").addEventListener("click", function(){
+  slots.forEach(function(s){ s.keep = false; s.el.setAttribute("aria-pressed", "false"); if (s.card) paint(s); });
+  updateSummary();
+  toast("キープを解除しました");
+});
+
+document.getElementById("copyBtn").addEventListener("click", function(){
+  var text = "【" + MODE_TEXT[mode].name + "】" + slots.map(function(s){
+    return s.card ? "[" + SIDE_LABEL[s.card.side] + "] " + numberLabel(s.card) + " " + s.card.name + "（" + s.card.cat + "）" : "";
+  }).join(" × ");
+  function done(){ toast("手札をコピーしました"); }
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done, function(){ fallback(); });
+  } else fallback();
+  function fallback(){
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done(); } catch(e){ toast("コピーできませんでした"); }
+    document.body.removeChild(ta);
+  }
+});
+
+/* Counts: base deck size plus however many keywords the user has added. */
+function customCountForMode(){
+  return mode === "mix"
+    ? SIDES.reduce(function(sum, side){ return sum + customCards[side].length; }, 0)
+    : customCards[mode].length;
+}
+function updateCounts(){
+  var base = mode === "mix" ? 2997 : 999;
+  var added = customCountForMode();
+  totalCountEl.textContent = base + (added ? "＋追加" + added : "");
+  catCountEl.textContent = mode === "mix"
+    ? SIDES.reduce(function(sum, side){ return sum + DECKS[side].length; }, 0)
+    : DECKS[mode].length;
+  leadDescEl.textContent = MODE_TEXT[mode].lead + (added ? " 追加した" + added + "種もドローの対象です。" : "");
+}
+function refreshPools(){
+  CARDS = computePools();
+  cards = CARDS[mode];
+  updateCounts();
+}
+
+/* Deck list (follows the current mode; mix shows all three decks, split).
+   Each category carries a ＋追加 button that opens an inline form;
+   added keywords sit at the end of their category with a delete button. */
+function formKey(side, cat){ return side + ":" + cat; }
+function openFormState(){
+  var form = document.querySelector(".addForm:not([hidden])");
+  if (!form) return null;
+  var input = form.querySelector("input");
+  var msg = form.querySelector(".addMsg");
+  return {
+    openKey: form.dataset.key,
+    inputValue: input ? input.value : "",
+    message: msg ? msg.textContent : "",
+    ok: msg ? msg.classList.contains("ok") : false
+  };
+}
+function closeOtherForms(except){
+  document.querySelectorAll(".addForm:not([hidden])").forEach(function(form){
+    if (form === except) return;
+    form.hidden = true;
+    var btn = document.querySelector('.addBtn[data-key="' + form.dataset.key + '"]');
+    if (btn){ btn.setAttribute("aria-expanded", "false"); btn.textContent = "＋追加"; }
+  });
+}
+function setFormMessage(form, text, ok){
+  var msg = form.querySelector(".addMsg");
+  msg.textContent = text;
+  msg.classList.toggle("ok", !!ok);
+}
+function submitCustom(form, side, cat){
+  var input = form.querySelector("input");
+  var name = input.value.trim().replace(/\s+/g, " ");
+  if (!name){
+    setFormMessage(form, "キーワードを入力してください。", false);
+    input.focus();
+    return;
+  }
+  if (name.length > CUSTOM_MAX_LEN){
+    setFormMessage(form, CUSTOM_MAX_LEN + "文字以内で入力してください。", false);
+    input.focus();
+    return;
+  }
+  if (isCustomNameTaken(name, customCards)){
+    setFormMessage(form, "「" + name + "」は既にあります。別のキーワードを入力してください。", false);
+    input.select();
+    return;
+  }
+  customCards[side].push(makeCustomCard(name, cat, side));
+  var saved = saveCustomCards();
+  refreshPools();
+  renderDeck({
+    openKey: formKey(side, cat),
+    inputValue: "",
+    message: "「" + name + "」を追加しました。ドローの対象になります。" +
+      (saved ? "" : "（保存できなかったため、この画面を閉じると消えます）"),
+    ok: true,
+    focusInput: true
+  });
+  toast("「" + name + "」を追加しました");
+}
+function deleteCustom(side, name){
+  var state = openFormState();
+  customCards[side] = customCards[side].filter(function(c){ return c.name !== name; });
+  saveCustomCards();
+  refreshPools();
+  if (state){ state.message = "「" + name + "」を削除しました。"; state.ok = true; }
+  renderDeck(state);
+  toast("「" + name + "」を削除しました");
+}
+function appendDeck(deck, data, side, opts){
+  var hues = SIDE_HUES[side];
+  var start = 1;
+  var rows = data.map(function(row){ return { cat: row[0], names: row[1].split("、") }; });
+  /* Categories renamed/removed by a deck revision still show any
+     keywords the user added under the old name, after the deck. */
+  var seenCats = {};
+  rows.forEach(function(r){ seenCats[r.cat] = true; });
+  customCards[side].forEach(function(c){
+    if (seenCats[c.cat]) return;
+    seenCats[c.cat] = true;
+    rows.push({ cat: c.cat, names: [] });
+  });
+  rows.forEach(function(row, ci){
+    var cat = row.cat;
+    var key = formKey(side, cat);
+    var names = row.names;
+    var range = !names.length ? "追加キーワード"
+      : side === "omote" ? "No." + pad(start) + "–" + pad(start + names.length - 1)
+      : SIDE_LABEL[side] + start + "–" + SIDE_LABEL[side] + (start + names.length - 1);
+    var div = document.createElement("div");
+    div.style.setProperty("--hue", hues[ci % hues.length]);
+
+    var head = document.createElement("div");
+    head.className = "catHead";
+    var h3 = document.createElement("h3");
+    h3.innerHTML = esc(cat) + "<span>" + range + "</span>";
+    var addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "addBtn";
+    addBtn.dataset.key = key;
+    addBtn.textContent = "＋追加";
+    addBtn.setAttribute("aria-expanded", "false");
+    addBtn.setAttribute("aria-label", "カテゴリ「" + cat + "」にキーワードを追加");
+    head.appendChild(h3);
+    head.appendChild(addBtn);
+    div.appendChild(head);
+
+    var chips = document.createElement("div");
+    chips.className = "chips";
+    names.forEach(function(n){
+      var chip = document.createElement("span");
+      chip.className = "chip";
+      chip.textContent = n;
+      chips.appendChild(chip);
+    });
+    customCards[side].filter(function(c){ return c.cat === cat; }).forEach(function(c){
+      var chip = document.createElement("span");
+      chip.className = "chip customChip";
+      var badge = document.createElement("span");
+      badge.className = "addBadge";
+      badge.textContent = "追加";
+      var label = document.createElement("span");
+      label.textContent = c.name;
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "delBtn";
+      del.textContent = "×";
+      del.setAttribute("aria-label", "追加キーワード「" + c.name + "」を削除");
+      del.addEventListener("click", function(){ deleteCustom(side, c.name); });
+      chip.appendChild(badge);
+      chip.appendChild(label);
+      chip.appendChild(del);
+      chips.appendChild(chip);
+    });
+    div.appendChild(chips);
+
+    var form = document.createElement("form");
+    form.className = "addForm";
+    form.dataset.key = key;
+    form.hidden = true;
+    var input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = CUSTOM_MAX_LEN;
+    input.placeholder = "新しいキーワードを入力";
+    input.setAttribute("aria-label", "カテゴリ「" + cat + "」に追加するキーワード");
+    input.autocomplete = "off";
+    var submit = document.createElement("button");
+    submit.type = "submit";
+    submit.className = "addSubmit";
+    submit.textContent = "追加する";
+    var msg = document.createElement("p");
+    msg.className = "addMsg";
+    msg.setAttribute("aria-live", "polite");
+    form.appendChild(input);
+    form.appendChild(submit);
+    form.appendChild(msg);
+    form.addEventListener("submit", function(ev){
+      ev.preventDefault();
+      submitCustom(form, side, cat);
+    });
+    div.appendChild(form);
+
+    addBtn.addEventListener("click", function(){
+      var opening = form.hidden;
+      closeOtherForms(form);
+      form.hidden = !opening;
+      addBtn.setAttribute("aria-expanded", String(opening));
+      addBtn.textContent = opening ? "−閉じる" : "＋追加";
+      if (opening) input.focus();
+    });
+
+    if (opts && opts.openKey === key){
+      form.hidden = false;
+      addBtn.setAttribute("aria-expanded", "true");
+      addBtn.textContent = "−閉じる";
+      input.value = opts.inputValue || "";
+      if (opts.message) setFormMessage(form, opts.message, opts.ok);
+      if (opts.focusInput) setTimeout(function(){ input.focus(); }, 0);
+    }
+
+    deck.appendChild(div);
+    start += names.length;
+  });
+}
+function appendDeckHeading(deck, title, sub){
+  var h = document.createElement("h2");
+  h.innerHTML = esc(title) + "<span>" + esc(sub) + "</span>";
+  deck.appendChild(h);
+}
+function addedSuffix(count){ return count ? "＋追加" + count + "種" : ""; }
+function renderDeck(opts){
+  var deck = document.getElementById("deck");
+  deck.innerHTML = "";
+  if (mode === "mix"){
+    var added = customCountForMode();
+    deckSummaryEl.textContent = "デッキ一覧 ― 表999＋裏999＋混999（全2997属性" + addedSuffix(added) + "）";
+    appendDeckHeading(deck, "表デッキ", "全999属性" + addedSuffix(customCards.omote.length));
+    appendDeck(deck, DATA_OMOTE, "omote", opts);
+    appendDeckHeading(deck, "裏デッキ", "全999属性（成人向け）" + addedSuffix(customCards.ura.length));
+    appendDeck(deck, DATA_URA, "ura", opts);
+    appendDeckHeading(deck, "カオティックデッキ", "全999属性（成人向け）" + addedSuffix(customCards.chaotic.length));
+    appendDeck(deck, DATA_CHAOTIC, "chaotic", opts);
+  } else if (mode === "ura"){
+    deckSummaryEl.textContent = "裏デッキ一覧 ― 全999属性" + addedSuffix(customCards.ura.length) + "（成人向け）";
+    appendDeck(deck, DATA_URA, "ura", opts);
+  } else if (mode === "chaotic"){
+    deckSummaryEl.textContent = "カオティックデッキ一覧 ― 全999属性" + addedSuffix(customCards.chaotic.length) + "（成人向け）";
+    appendDeck(deck, DATA_CHAOTIC, "chaotic", opts);
+  } else {
+    deckSummaryEl.textContent = "デッキ一覧 ― 全999属性" + addedSuffix(customCards.omote.length);
+    appendDeck(deck, DATA_OMOTE, "omote", opts);
+  }
+}
+
+var MODE_TEXT = {
+  omote: {
+    name: "表モード",
+    lead: "二次元のキャラシートみたいに、999種から重複なしで6枚。組み合わせで一人を立ててみよう。",
+    summary: "今回の組み合わせ",
+    mark: "属"
+  },
+  ura: {
+    name: "裏モード（成人向け）",
+    lead: "裏999種から6枚。色気、依存、背徳、夜の顔。成人向けのキャラの裏を組んでみよう。",
+    summary: "裏モードの組み合わせ（成人向け）",
+    mark: "裏"
+  },
+  chaotic: {
+    name: "カオティックモード（成人向け）",
+    lead: "カオティック999種から6枚。中二の能力、ゴシックな装備、禁忌の設定、魔王の暇まで混ぜてみよう。",
+    summary: "カオティックモードの組み合わせ（成人向け）",
+    mark: "沌"
+  },
+  mix: {
+    name: "ミックスモード",
+    lead: "表999種類・裏999種類・カオティック999種類を合わせた2997種類から、重複なしでランダムに6枚。明るいカードが表、ワイン色が裏、黒紫が混だよ。",
+    summary: "ミックスモードの組み合わせ（表＋裏＋混・成人向け含む）",
+    mark: "混"
+  }
+};
+
+function setMode(next){
+  if (busy || next === mode) return;
+  mode = next;
+  cards = CARDS[mode];
+  document.body.dataset.mode = mode;
+  Object.keys(modeBtns).forEach(function(key){
+    modeBtns[key].setAttribute("aria-pressed", String(key === mode));
+  });
+  updateCounts();
+  summaryLabelEl.textContent = MODE_TEXT[mode].summary;
+  var marks = document.querySelectorAll(".back .mark");
+  for (var i = 0; i < marks.length; i++) marks[i].textContent = MODE_TEXT[mode].mark;
+  slots.forEach(function(s){
+    s.keep = false;
+    s.card = null;
+    s.el.setAttribute("aria-pressed", "false");
+  });
+  renderDeck();
+  draw();
+}
+omoteBtn.addEventListener("click", function(){ setMode("omote"); });
+uraBtn.addEventListener("click", function(){ setMode("ura"); });
+chaoticBtn.addEventListener("click", function(){ setMode("chaotic"); });
+mixBtn.addEventListener("click", function(){ setMode("mix"); });
+
+buildSlots();
+updateCounts();
+renderDeck();
+draw();
+</script>
+</body>
+</html>
+<script>(() => {
+  addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.composedPath().find((node) =>
+      node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement);
+    if (!link || link.hasAttribute("download")) return;
+    let url;
+    try { url = new URL(link.href); } catch { return; }
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.origin === location.origin) return;
+    if (["", "_self", "_top", "_parent"].includes(link.target.toLowerCase())) link.target = "_blank";
+  });
+})();</script>
