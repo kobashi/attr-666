@@ -225,21 +225,54 @@ function briefRequest(lines: string, sense: string, outside: boolean) {
     .join("\n");
 }
 
+const TEXT_MODEL_FALLBACK = "grok-4.7";
+let textModelCache: { id: string; until: number } | null = null;
+
+async function latestTextModel(apiKey: string) {
+  const now = Date.now();
+  if (textModelCache && textModelCache.until > now) return textModelCache.id;
+  try {
+    const res = await fetch("https://api.x.ai/v1/models", {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return textModelCache?.id ?? TEXT_MODEL_FALLBACK;
+    const body = (await res.json()) as { data?: { id?: string; created?: number }[] };
+    const best = (body.data ?? [])
+      .filter((model) => /^grok-4\.\d+$/.test(model.id ?? ""))
+      .sort((a, b) => (b.created ?? 0) - (a.created ?? 0))[0];
+    const id = best?.id || TEXT_MODEL_FALLBACK;
+    textModelCache = { id, until: now + 60 * 60 * 1000 };
+    return id;
+  } catch {
+    return textModelCache?.id ?? TEXT_MODEL_FALLBACK;
+  }
+}
+
 async function askBrief(apiKey: string, prompt: string, temperature: number) {
-  const res = await fetch("https://api.x.ai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    signal: AbortSignal.timeout(26_000),
-    body: JSON.stringify({
-      model: "grok-4-fast",
-      temperature,
-      max_tokens: 420,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  });
+  const model = await latestTextModel(apiKey);
+  const send = (effort: boolean) =>
+    fetch("https://api.x.ai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify({
+        model,
+        temperature,
+        max_tokens: 420,
+        ...(effort ? { reasoning_effort: "low" } : {}),
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+  let res = await send(true);
+  if (res.status === 400) {
+    const detail = await res.text();
+    if (!/reasoning/i.test(detail)) return "";
+    res = await send(false);
+  }
   if (!res.ok) return "";
   const body = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
   return messageText(body.choices?.[0]?.message?.content ?? "");
