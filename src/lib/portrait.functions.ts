@@ -205,19 +205,20 @@ function fallbackBrief() {
 
 function briefRequest(lines: string, sense: string, outside: boolean) {
   const view = outside
-    ? "今回は第三者の視点で書け。誰かが見た印象、周囲の空気、距離、評判。心の中の独白や一人称にはしない。"
-    : "今回は本人が口にしない気持ちを、短い余韻として書け。説明や日記にはしない。";
+    ? "今回は第三者の視点で書け。誰かが見た印象を、一行で切れ。心の中の独白や一人称にはしない。台詞を足すなら、その場の誰かが一言いったせりふだけ。"
+    : "今回は本人の一行にしろ。口にしない気持ちを言い切るか、本人がこぼした短い台詞にする。日記や説明にはしない。";
   return [
-    "6つの属性から、短いフレーバーテキストを書け。",
-    "キーワードは並べない。説明にもしない。暗喩や隠喩で滲ませろ。",
-    "見た目、服、持ち物、場所、種族は、ここでは言葉にしない。それらは情景とポーズが絵に残す。",
-    "絵に出ない余韻を補え。内心の独白だけに寄せるな。",
+    "6つの属性から、印象に残るフレーバーテキストを書け。",
+    "短く、洗練して、言い切れ。説明、情景の描写、気持ちの言い換えは足すな。",
+    "キーワードは並べない。説明にもしない。暗喩で、最後の一語まで使え。",
+    "見た目、服、持ち物、場所、種族は言葉にしない。それらは絵が残す。",
+    "台詞は使ってよい。使うならかぎ括弧で一つだけ。その台詞が本文の代わりでもよい。説明のための台詞は書くな。",
     view,
     lines,
-    "3文から5文。前置き、見出し、箇条書きは書くな。",
+    "全体で40字から90字。一文。台詞を足すときだけ、地の文一文とかぎ括弧一つ。三文以上は書くな。",
     "新しい職業、新しい種族、新しい事件、新しい固有名は足すな。",
     "服の指定はするな。性的な行為は書かない。年齢を幼くするな。",
-    "属性の意味は暗喩の向きだけに使え。注釈、括弧の補足、単語の列挙は書くな。",
+    "属性の意味は暗喩の向きだけに使え。注釈、括弧の補足、単語の列挙は書くな。かぎ括弧は台詞だけに使え。",
     sense,
     "本文だけを返す。",
   ]
@@ -297,11 +298,21 @@ function cardLines(cards: CardIn[]) {
     .join("\n");
 }
 
+function tightFlavor(text: string) {
+  const body = text.replace(/\s+/g, "");
+  if (body.length < 16 || body.length > 110) return false;
+  const quotes = body.match(/「[^」]{0,48}」/g) ?? [];
+  if (quotes.length > 1) return false;
+  const prose = body.replace(/「[^」]*」/g, "");
+  const sentences = prose.split(/[。！？]/).filter((part) => part.trim());
+  return sentences.length <= 2;
+}
+
 async function characterBrief(apiKey: string, cards: CardIn[]) {
   const lines = cardLines(cards);
   const sense = writerLine(cards);
   const outside = Math.random() < 0.5;
-  let best = "";
+  let shortest = "";
   const deadline = Date.now() + 80_000;
   for (const temperature of [0.7, 0.5, 0.3, 0.2]) {
     if (Date.now() >= deadline) break;
@@ -309,13 +320,13 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
       const raw = await askBrief(apiKey, briefRequest(lines, sense, outside), temperature);
       const next = keepBrief(stripPictureNotes(raw), cards);
       if (!next) continue;
-      best = next;
-      return best;
+      if (!shortest || next.length < shortest.length) shortest = next;
+      if (tightFlavor(next)) return next;
     } catch {
       continue;
     }
   }
-  return best || fallbackBrief();
+  return shortest || fallbackBrief();
 }
 
 function flavorHasInner(brief: string) {
