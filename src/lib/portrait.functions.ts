@@ -4,7 +4,7 @@ import { getSql } from "@/lib/db";
 import { DEFAULT_NEGATIVE } from "@/lib/portrait-negative";
 import { BARE_LORI, rejectPortraitText } from "@/lib/portrait-guard";
 import { drawBrief, isTraitCat, pictureLine, pictureNotes, stripPictureNotes, writerLine } from "@/lib/portrait-gloss";
-import { fallbackPose, poseNudge, poseSpecified } from "@/lib/portrait-pose";
+import { fallbackPose, poseNudge, poseRedo, poseSpecified } from "@/lib/portrait-pose";
 import { addPortraitUse } from "@/lib/usage.functions";
 
 type Side = "omote" | "ura" | "chaotic";
@@ -743,17 +743,23 @@ export const writeSceneNote = createServerFn({ method: "POST" })
     return { ok: true as const, scene };
   });
 
-function poseRequest(lines: string, brief: string, scene: string, previous: string, sense: string) {
+function poseRequest(
+  lines: string,
+  brief: string,
+  scene: string,
+  previous: string,
+  sense: string,
+  redo: "" | "same" | "shift",
+) {
   return [
     "キャラの全身のポーズを一文で書け。",
     READING_RULE,
     "フレーバーの暗喩に合わせすぎて、服、体、持ち物、種族の特徴を隠すな。見える属性は、このポーズでも残る体勢にしろ。",
     "見た目の語があるなら、その身体や持ち物に合う姿勢を選べ。持ち物は、身につける、手にする、そばに置く、のどれでもよい。手で持たせる必要はない。持つなら、その手が届き、指が握れる体勢にしろ。手と足は破綻させるな。靴は脱げていてよい。腕や足を増やすな。静止の直立や腰かけを既定にするな。運動の瞬間、ヨガ、片手のサイン、アイドルのステップ、ヒーローの動作も、立ちや腰かけと同じ候補だ。",
     "性格、感情、関係、口調など、見た目に出ない語だけのときは、無関係な殴りや全力疾走を足すな。気持ちは重心で見せ、体はその瞬間の形にしてよい。",
-    poseNudge(`${brief}\n${scene}\n${lines}`, previous),
+    previous && redo ? poseRedo(previous, redo) : poseNudge(`${brief}\n${scene}\n${lines}`, previous),
     "内面は文字や吹き出しにしない。服は着ている。性的な体勢にしない。年齢を下げるな。新しい服、新しい職業、新しい場所、新しい事件は足すな。注釈や括弧の補足は本文に書くな。",
     "フレーバーの暗喩と状況に合う、一つのポーズだけ。見える属性は残せよ。",
-    previous ? `前回とは違う型にしろ。前回: ${previous}` : "",
     sense,
     `フレーバー。情感だけで、見た目の指示ではない: ${brief}`,
     scene ? `状況: ${scene}` : "",
@@ -764,30 +770,48 @@ function poseRequest(lines: string, brief: string, scene: string, previous: stri
     .join("\n");
 }
 
-async function poseLine(apiKey: string, cards: CardIn[], brief: string, scene: string, previous: string) {
+async function poseLine(
+  apiKey: string,
+  cards: CardIn[],
+  brief: string,
+  scene: string,
+  previous: string,
+  redo: "" | "same" | "shift",
+) {
   const lines = cardLines(cards);
   const hint = `${brief}\n${scene}\n${lines}`;
   const deadline = Date.now() + 40_000;
   for (const temperature of [0.7, 0.4]) {
     if (Date.now() >= deadline) break;
     try {
-      const raw = await askBrief(apiKey, poseRequest(lines, brief, scene, previous, writerLine(cards)), temperature);
+      const raw = await askBrief(apiKey, poseRequest(lines, brief, scene, previous, writerLine(cards), redo), temperature);
       const next = keepBrief(stripPictureNotes(raw), cards);
-      if (next) return reviewPose(apiKey, cards, brief, scene, next);
+      if (next) return reviewPose(apiKey, cards, brief, scene, next, redo);
     } catch {
       continue;
     }
   }
-  return fallbackPose(hint, previous);
+  return fallbackPose(hint, previous, redo);
 }
 
-function poseReviewRequest(lines: string, brief: string, scene: string, pose: string, sense: string) {
+function poseReviewRequest(
+  lines: string,
+  brief: string,
+  scene: string,
+  pose: string,
+  sense: string,
+  redo: "" | "same" | "shift",
+) {
   return [
     "ポーズの下書きを読み返せ。",
     READING_RULE,
     "6つの属性のうち、フレーバーにも状況にも意味が現れていないものだけを、このポーズで拾え。拾うときも補足の意味で拾え。",
     "両方に既にある属性のために、ポーズを作り直すな。",
-    "気質や関係は、体の向き、重心、視線、力の入れ方で見せろ。動きの瞬間、サイン、ストレッチ、アクションを、直立に戻すな。",
+    redo === "same"
+      ? "下書きの動きの系統は保て。瞬間を直立や別の系統に戻すな。"
+      : redo === "shift"
+        ? "下書きの新しい系統を保て。前の系統へ戻すな。"
+        : "気質や関係は、体の向き、重心、視線、力の入れ方で見せろ。動きの瞬間、サイン、ストレッチ、アクションを、直立に戻すな。",
     "物は、身につける、手にする、そばに置く、のどれでもよい。手で持たせる必要はない。",
     "手と足は破綻させるな。靴は脱げていてよい。腕や足を増やすな。",
     "一文のまま。漏れがなければ下書きをそのまま返せ。注釈は書くな。",
@@ -802,11 +826,18 @@ function poseReviewRequest(lines: string, brief: string, scene: string, pose: st
     .join("\n");
 }
 
-async function reviewPose(apiKey: string, cards: CardIn[], brief: string, scene: string, pose: string) {
+async function reviewPose(
+  apiKey: string,
+  cards: CardIn[],
+  brief: string,
+  scene: string,
+  pose: string,
+  redo: "" | "same" | "shift",
+) {
   try {
     const raw = await askBrief(
       apiKey,
-      poseReviewRequest(cardLines(cards), brief, scene, pose, writerLine(cards)),
+      poseReviewRequest(cardLines(cards), brief, scene, pose, writerLine(cards), redo),
       0.2,
     );
     return keepBrief(stripPictureNotes(raw), cards) || pose;
@@ -817,14 +848,16 @@ async function reviewPose(apiKey: string, cards: CardIn[], brief: string, scene:
 
 export const writePose = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { cards?: CardIn[]; brief?: string; scene?: string; previous?: string }) => {
+  .validator((input: { cards?: CardIn[]; brief?: string; scene?: string; previous?: string; redo?: string }) => {
     const brief = clean(String(input?.brief ?? ""), 900);
     if (!brief) throw new Error("先に文章を作ってください");
+    const redo: "" | "same" | "shift" = input?.redo === "same" || input?.redo === "shift" ? input.redo : "";
     return {
       cards: sixCards(input),
       brief,
       scene: clean(String(input?.scene ?? ""), 700),
       previous: clean(String(input?.previous ?? ""), 300),
+      redo,
     };
   })
   .handler(async ({ data, context }) => {
@@ -834,7 +867,7 @@ export const writePose = createServerFn({ method: "POST" })
     if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
-    const pose = await poseLine(apiKey, data.cards, data.brief, data.scene, data.previous);
+    const pose = await poseLine(apiKey, data.cards, data.brief, data.scene, data.previous, data.redo);
     return { ok: true as const, pose, skipped: false as const };
   });
 

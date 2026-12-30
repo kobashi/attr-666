@@ -107,7 +107,47 @@ export function poseNudge(text: string, previous = "") {
   return `${lead} 候補の一つ: ${sample} 合うならこれを使え。合わなければ同じ系統の別の瞬間にしろ。指は五本を守り、サインは片手まで。足は二本。蹴りやジャンプでも足を増やすな。`;
 }
 
-export function fallbackPose(text: string, previous = "") {
+const KINDS: { id: string; test: RegExp; label: string }[] = [
+  { id: "sign", test: /ピース|指ハート|敬礼|サイン/, label: "ハンドサイン" },
+  { id: "yoga", test: /木のポーズ|戦士のポーズ|前屈|ストレッチ|バランス|片足立ち|内腿/, label: "ヨガかストレッチ" },
+  { id: "music", test: /楽器|息を入|弦を|スティック/, label: "演奏" },
+  { id: "sport", test: /ボール|バット|ラケット|水に入|竹刀|踏み切/, label: "運動" },
+  { id: "action", test: /パンチ|蹴|着地|構え|踏み込/, label: "アクション" },
+  { id: "idol", test: /ステップ|ターン|踊/, label: "アイドルかダンス" },
+  { id: "quiet", test: /腕を組|半歩|膝を抱え|壁にもた|首を傾|手を前で重ね|顎を上げ|寝転|寝そべ|うつ伏せ|よろけ|転ん|こけ|歩き出/, label: "感情の重心" },
+];
+
+function kindOf(text: string) {
+  return KINDS.find((item) => item.test.test(text)) ?? { id: "other", label: "今の動き" };
+}
+
+function poseLines() {
+  return [...FALLBACK.map((item) => item.line), ...OPEN];
+}
+
+export function poseRedo(previous: string, mode: "same" | "shift") {
+  const kind = kindOf(previous);
+  if (mode === "same") {
+    const pool = poseLines().filter((line) => kindOf(line).id === kind.id && line !== previous);
+    const sample = pool.length ? `候補: ${roll(pool)} ` : "";
+    return `前回と同じ方向を保て。${kind.label}のまま、瞬間だけを別のものにしろ。文は写すな。系統をまたぐな。${sample}指は五本、足は二本。前回: ${previous}`;
+  }
+  const pool = poseLines().filter((line) => kindOf(line).id !== kind.id && line !== previous);
+  const sample = roll(pool.length ? pool : poseLines());
+  return `前回とは別の方向にしろ。${kind.label}は使うな。別の系統の瞬間を一つ選べ。候補: ${sample} 指は五本、足は二本。前回: ${previous}`;
+}
+
+export function fallbackPose(text: string, previous = "", mode: "" | "same" | "shift" = "") {
+  if (previous && mode === "same") {
+    const kind = kindOf(previous);
+    const pool = poseLines().filter((line) => kindOf(line).id === kind.id && line !== previous);
+    if (pool.length) return roll(pool);
+  }
+  if (previous && mode === "shift") {
+    const kind = kindOf(previous);
+    const pool = poseLines().filter((line) => kindOf(line).id !== kind.id && line !== previous);
+    if (pool.length) return roll(pool);
+  }
   let best = 0;
   const scored = FALLBACK.map((item) => {
     const score = item.keys.reduce((sum, key) => sum + (text.includes(key) ? 1 : 0), 0);
@@ -115,7 +155,7 @@ export function fallbackPose(text: string, previous = "") {
     return { item, score };
   });
   let pool = (best > 0 ? scored.filter((row) => row.score === best) : scored).map((row) => row.item.line);
-  if (best === 0) pool = [...FALLBACK.map((item) => item.line), ...OPEN];
+  if (best === 0) pool = poseLines();
   const other = pool.filter((line) => line !== previous);
   if (other.length) pool = other;
   return roll(pool);

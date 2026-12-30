@@ -864,7 +864,7 @@ const DETAIL_LEVELS = [
 
 function Portrait() {
   const [busy, setBusy] = useState(false);
-  const [job, setJob] = useState<"brief" | "scene" | "pose" | "draw" | "same" | "motifs" | "shift">("brief");
+  const [job, setJob] = useState<"brief" | "scene" | "pose" | "poseSame" | "poseShift" | "draw" | "same" | "motifs" | "shift">("brief");
   const [sharing, setSharing] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
@@ -877,7 +877,7 @@ function Portrait() {
   const [caption, setCaption] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [errorAt, setErrorAt] = useState<
-    "brief" | "postText" | "scene" | "pose" | "draw" | "same" | "motifs" | "shift" | "postImage" | null
+    "brief" | "postText" | "scene" | "pose" | "poseSame" | "poseShift" | "draw" | "same" | "motifs" | "shift" | "postImage" | null
   >(null);
   const [hint, setHint] = useState<string | null>(null);
   const [hintAt, setHintAt] = useState<typeof errorAt>(null);
@@ -1047,25 +1047,28 @@ function Portrait() {
     }
   }
 
-  async function writeBodyPose() {
+  async function writeBodyPose(redo: "" | "same" | "shift" = "") {
     const live = readHand();
     if (!brief || !scene || live.cards.length !== 6) {
       splash("pose", "先に文章と状況を作ってください。");
       return;
     }
-    setJob("pose");
+    const slot = redo === "same" ? "poseSame" : redo === "shift" ? "poseShift" : "pose";
+    setJob(slot);
     setBusy(true);
     clearSplash();
     try {
-      const res = await writePose({ data: { cards: live.cards, brief, scene, previous: pose ?? "" } });
+      const res = await writePose({
+        data: { cards: live.cards, brief, scene, previous: redo ? (pose ?? "") : "", redo },
+      });
       if (!res?.ok) {
-        splash("pose", reasonFrom(res) || "ポーズを作れませんでした。もう一度どうぞ。");
+        splash(slot, reasonFrom(res) || "ポーズを作れませんでした。もう一度どうぞ。");
         return;
       }
       setPose(res.skipped ? null : res.pose);
     } catch (e) {
       setError(failMessage(e, "ポーズを作れませんでした。もう一度どうぞ。"));
-      setErrorAt("pose");
+      setErrorAt(slot);
     } finally {
       setBusy(false);
     }
@@ -1241,9 +1244,22 @@ function Portrait() {
         ) : null}
         {brief && scene && poseNeeded ? (
           <>
-            <button className="draw" type="button" disabled={busy} onClick={() => void writeBodyPose()}>
-              {busy && job === "pose" ? "ポーズを考えています…" : pose ? "ポーズを作り直す" : "ポーズを考える"}
-            </button>
+            {pose ? (
+              <div className="portraitActions">
+                <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
+                  {busy && job === "poseSame" ? "同じ方向で作り直しています…" : "同じ方向で作り直す"}
+                </button>
+                {near("poseSame")}
+                <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("shift")}>
+                  {busy && job === "poseShift" ? "別の方向で作り直しています…" : "別の方向で作り直す"}
+                </button>
+                {near("poseShift")}
+              </div>
+            ) : (
+              <button className="draw" type="button" disabled={busy} onClick={() => void writeBodyPose("")}>
+                {busy && job === "pose" ? "ポーズを考えています…" : "ポーズを考える"}
+              </button>
+            )}
             {near("pose")}
             {pose ? <p className="stageText scene">{pose}</p> : null}
           </>
