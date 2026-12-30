@@ -213,7 +213,7 @@ function pickFlavorForm(): FlavorForm {
 function briefRequest(lines: string, sense: string, outside: boolean, form: FlavorForm) {
   const view =
     form === "zekku"
-      ? "語りは詩の中に溶かせ。一人称も台詞も書き下しも書くな。"
+      ? "語りは詩の中に溶かせ。一人称も台詞も書くな。書き下しは訓読だけにして、説明にしない。"
       : outside
         ? "語りは第三者。心の独白や一人称の日記にはしない。台詞を入れるなら、その場の誰かが一言いったせりふ。"
         : "語りは本人。口にしない気持ちを言い切るか、本人の短い台詞にする。日記や説明にはしない。";
@@ -225,7 +225,7 @@ function briefRequest(lines: string, sense: string, outside: boolean, form: Flav
         : form === "tanka"
           ? "形式は短歌。五・七・五・七・七。五行だけを、行ごとに改行して返せ。題も解説も書くな。結句で印象を置け。"
           : form === "zekku"
-            ? "形式は五言絶句。四行、各行は漢字五字だけ。行ごとに改行して返せ。句読点、かな、書き下し、題、解説は書くな。韻は踏めれば踏む。最後の行で印象を切れ。属性の漢字を一句ずつ割り当てるな。"
+            ? "形式は五言絶句。先に白文を四行、各行は漢字五字だけ。空行を一つ置いてから、書き下しを四行。書き下しは各句の訓読で、かなを含める。現代語訳、題、解説、見出しの「書き下し」は書くな。韻は踏めれば踏む。最後の句で印象を切れ。属性の漢字を一句ずつ割り当てるな。"
             : "形式はソネット。十四行。各行は短く、行ごとに改行して返せ。題、行番号、解説は書くな。前半で像を置き、最後の二行で印象をひっくり返せ。韻は踏めなくてもよい。説明文にするな。";
   return [
     "6つの属性から、一読で残るフレーバーテキストを書け。",
@@ -349,10 +349,25 @@ function fiveKanji(line: string) {
   return body.length === 5;
 }
 
+function zekkuParts(text: string) {
+  const lines = flavorLines(text).filter((line) => !/^(書き下し|訓読|読み)/.test(line));
+  return { verse: lines.slice(0, 4), reading: lines.slice(4, 8), extra: lines.length > 8 };
+}
+
+function tightZekku(text: string) {
+  const { verse, reading, extra } = zekkuParts(text);
+  if (extra || verse.length !== 4 || reading.length !== 4 || !verse.every(fiveKanji)) return false;
+  return reading.every((line) => {
+    const body = line.replace(/\s/g, "");
+    return body.length >= 4 && body.length <= 42 && /[ぁ-ん]/.test(body);
+  });
+}
+
 function normalizeZekku(text: string) {
-  return flavorLines(text)
-    .map((line) => line.replace(/[^\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g, ""))
-    .join("\n");
+  const { verse, reading } = zekkuParts(text);
+  const kanji = verse.map((line) => line.replace(/[^\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g, ""));
+  const yomi = reading.map((line) => line.replace(/^[「『]|[」』。]$/g, "").trim());
+  return `${kanji.join("\n")}\n\n${yomi.join("\n")}`;
 }
 
 function tightFlavor(text: string, form: FlavorForm) {
@@ -369,7 +384,7 @@ function tightFlavor(text: string, form: FlavorForm) {
   }
   if (form === "hokku") return lines.length === 3 && lines.every((line) => line.length <= 18) && flat.length <= 42;
   if (form === "tanka") return lines.length === 5 && lines.every((line) => line.length <= 20) && flat.length <= 70;
-  if (form === "zekku") return lines.length === 4 && lines.every(fiveKanji);
+  if (form === "zekku") return tightZekku(text);
   return lines.length === 14 && lines.every((line) => line.length <= 28) && flat.length >= 40 && flat.length <= 320;
 }
 
