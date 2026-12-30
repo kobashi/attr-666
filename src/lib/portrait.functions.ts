@@ -204,26 +204,67 @@ function fallbackBrief() {
 }
 
 type FlavorForm = "prose" | "hokku" | "tanka" | "sonnet" | "zekku";
+type ProsePattern = "question" | "break" | "rhetoric" | "omit" | "order" | "line";
 
 function pickFlavorForm(): FlavorForm {
   const forms: FlavorForm[] = ["prose", "hokku", "tanka", "sonnet", "zekku"];
   return forms[Math.floor(Math.random() * forms.length)] ?? "prose";
 }
 
-function briefRequest(lines: string, sense: string, outside: boolean, form: FlavorForm) {
+function pickProsePattern(): ProsePattern {
+  const patterns: ProsePattern[] = ["question", "break", "rhetoric", "omit", "order", "line"];
+  return patterns[Math.floor(Math.random() * patterns.length)] ?? "question";
+}
+
+function prosePatternLine(pattern: ProsePattern) {
+  if (pattern === "question") return "余白は疑問文。最後の文を問いにしろ。答えは書くな。読み手が想像で埋める。";
+  if (pattern === "break") return "余白は言いさし。最後は結論の手前で切れ。句点で閉じるな。";
+  if (pattern === "rhetoric") return "余白は反語。問いの形で、言いたいことの手前に止めろ。答えも説明も書くな。";
+  if (pattern === "order") return "余白は命令。作中の誰か、または読み手へ、短い指示を一つ置け。理由も、従ったあとも書くな。";
+  if (pattern === "line") return "余白はセリフ。かぎ括弧の台詞を本体にしろ。地の文は一句まで。台詞の意味は解説するな。";
+  return "余白は省略。二つのことのあいだを説明でつなぐな。関係は読み手に渡せ。";
+}
+
+function assignProse(cards: CardIn[]) {
+  const order = [...cards].sort(() => Math.random() - 0.5);
+  const line = (card: CardIn) => `${card.name}（${card.cat}）`;
+  return {
+    pattern: pickProsePattern(),
+    direct: order.slice(0, 2).map(line).join("、"),
+    metaphor: order.slice(2, 4).map(line).join("、"),
+    rest: order.slice(4).map(line).join("、"),
+  };
+}
+
+function briefRequest(
+  lines: string,
+  sense: string,
+  outside: boolean,
+  form: FlavorForm,
+  prose: ReturnType<typeof assignProse> | null,
+) {
   const view =
     form === "zekku"
       ? "語りは詩の中に溶かせ。一人称も台詞も書くな。書き下しは訓読だけにして、説明にしない。"
       : form === "prose"
         ? outside
-          ? "語りは第三者の評価でよい。場所や出来事の報告にはしない。その人の評判と中身のずれを、一つだけ書け。"
-          : "語りは本人の一点でよい。日記にも状況説明にもしない。口にしない折れ目か、短い台詞一つ。"
+          ? "語りは第三者。状況の報告にはしない。"
+          : "語りは本人に寄せてよい。日記にも状況説明にもしない。"
         : outside
           ? "語りは第三者。心の独白や一人称の日記にはしない。台詞を入れるなら、その場の誰かが一言いったせりふ。"
           : "語りは本人。口にしない気持ちを言い切るか、本人の短い台詞にする。日記や説明にはしない。";
   const shape =
-    form === "prose"
-      ? "形式は散文。定型詩にはしない。一文から三文。三文を超えるな。全体で百八十字まで。改行するな。どこにいて、何が周りにあり、どんな光か、は書くな。それは絵と状況に任せる。「その場では」「ながら」「空気は」で始めるな。六つの属性を全部入れるな。人物を深くする気質、関係、食い違いから、一つ、多くて二つだけ使え。残りは絵に残せ。最後は説明で閉じず、その人にしか残らない一点で切れ。台詞はかぎ括弧で一つまで。"
+    form === "prose" && prose
+      ? [
+          "形式は散文。定型詩にはしない。一文から三文。二百二十字まで。改行するな。どこにいて何があるかは書くな。",
+          `直接入れる属性は次の二つだけ。語の意味が読めるように置け。定義や説明にはするな: ${prose.direct}`,
+          `暗喩で入れる属性は次の二つ。語そのものは出すな。別の像にずらして滲ませろ: ${prose.metaphor}`,
+          `次の二つは文章に入れるな。名もほのめかしも書くな。イラストに残せ: ${prose.rest}`,
+          prosePatternLine(prose.pattern),
+          prose.pattern === "line"
+            ? "「その場では」「ながら」「空気は」で始めるな。台詞はかぎ括弧で一つ。地の文で台詞を説明するな。"
+            : "「その場では」「ながら」「空気は」で始めるな。台詞を使うならかぎ括弧で一つまで。",
+        ].join("\n")
       : form === "hokku"
         ? "形式は俳句。五・七・五。三行だけを、行ごとに改行して返せ。題、季語の注、解説、作者名は書くな。季語が属性に無ければ足すな。結びの行で印象を切れ。"
         : form === "tanka"
@@ -235,8 +276,7 @@ function briefRequest(lines: string, sense: string, outside: boolean, form: Flav
     form === "prose"
       ? [
           "形式のない散文で、キャラクター像を深めろ。状況の紹介文にするな。",
-          "キーワードを揃えて見せるな。姿、服、持ち物、場所、種族は書くな。気質も全部は使うな。",
-          "文章と絵は相補にする。文章が掘るのは内面の一点。残った属性はイラストが描く。文章で属性を回収しきるな。",
+          "属性は四つまで。二つは直接、二つは暗喩。残る二つは絵に任せ、文章と絵を相補にしろ。",
         ]
       : [
           "6つの属性から、一読で残るフレーバーテキストを書け。",
@@ -248,8 +288,7 @@ function briefRequest(lines: string, sense: string, outside: boolean, form: Flav
     ...lead,
     shape,
     view,
-    lines,
-    form === "prose" ? "上の一覧は材料である。checklist にするな。使わない語があってよい。" : "",
+    form === "prose" ? "" : lines,
     "新しい職業、新しい種族、新しい事件、新しい固有名は足すな。",
     "服の指定はするな。性的な行為は書かない。年齢を幼くするな。",
     "注釈、括弧の補足、単語の列挙は書くな。かぎ括弧は台詞だけに使え。",
@@ -390,7 +429,7 @@ function tightFlavor(text: string, form: FlavorForm) {
   const flat = text.replace(/\s+/g, "");
   if (lines.some((line) => /^(俳句|短歌|ソネット|五言絶句|絶句|題|解説)/.test(line))) return false;
   if (form === "prose") {
-    if (lines.length > 3 || flat.length < 16 || flat.length > 180) return false;
+    if (lines.length > 3 || flat.length < 16 || flat.length > 220) return false;
     const quotes = flat.match(/「[^」]{0,80}」/g) ?? [];
     if (quotes.length > 2) return false;
     const prose = flat.replace(/「[^」]*」/g, "");
@@ -408,12 +447,13 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
   const sense = writerLine(cards);
   const outside = Math.random() < 0.5;
   const form = pickFlavorForm();
+  const prose = form === "prose" ? assignProse(cards) : null;
   let closest = "";
   const deadline = Date.now() + 80_000;
   for (const temperature of [0.7, 0.5, 0.3, 0.2]) {
     if (Date.now() >= deadline) break;
     try {
-      const raw = await askBrief(apiKey, briefRequest(lines, sense, outside, form), temperature);
+      const raw = await askBrief(apiKey, briefRequest(lines, sense, outside, form, prose), temperature);
       const next = keepFlavor(stripPictureNotes(raw));
       if (!next) continue;
       if (!closest || next.length < closest.length) closest = next;
@@ -438,7 +478,7 @@ function sceneRequest(lines: string, brief: string, sense: string) {
     "全身のポーズは書くな。立っている、座っている、寝ている、とは書かない。",
     "前置きと見出しは書くな。注釈や括弧の補足は本文に書くな。",
     sense,
-    `フレーバー。繰り返さず、これが捨てた属性を場と物で補え: ${brief}`,
+    `フレーバー。繰り返すな。暗喩は解説するな。文章に無い見た目、物、場所だけを補え: ${brief}`,
     lines,
     "本文だけを返す。",
   ]
