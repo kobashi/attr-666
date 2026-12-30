@@ -963,25 +963,24 @@ const BRIGHT_RENDERS = [
   "gekiga ink in a well-lit scene, not cute",
 ];
 
-function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, brief: string, pose: string) {
+function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, brief: string, pose: string, holdDirection = false) {
   const poseCue = pose
     ? `Pose. Draw this body pose. Do not replace it with standing or sitting: ${pose}`
     : poseSpecified(brief)
       ? "Pose. The character text already gives one. Follow it, including lying down or falling if that is what it says."
       : `Pose. Not a default standing or chair pose unless it is the only fit: ${pickFitted(POSES, hint)}.`;
   const namedFace = faceCards(cards);
-  const lines = [
-    `Light, unless the situation already gives one: ${roll(bright ? BRIGHT_LIGHTS : OPEN_LIGHTS)}.`,
-    poseCue,
-  ];
+  const lines = [];
+  if (!holdDirection) lines.push(`Light, unless the situation already gives one: ${roll(bright ? BRIGHT_LIGHTS : OPEN_LIGHTS)}.`);
+  lines.push(poseCue);
   if (namedFace.length) {
     lines.push(`Do not override these eyes or makeup: ${namedFace.map((card) => card.name).join(", ")}.`);
-  } else {
+  } else if (!holdDirection) {
     lines.push(`Gaze, unless a pose already sets it: ${roll(OPEN_GAZES)}. Not a bowed head or eyes on the floor.`);
     lines.push(faceCast(cards, hint));
   }
-  if (!aboutCostume(cards)) lines.push(`No keyword names clothes. Dress them in ${roll(OPEN_CLOTHES)}.`);
-  if (!style) lines.push(`Medium: ${roll(bright ? BRIGHT_RENDERS : OPEN_RENDERS)}.`);
+  if (!aboutCostume(cards) && !holdDirection) lines.push(`No keyword names clothes. Dress them in ${roll(OPEN_CLOTHES)}.`);
+  if (!style && !holdDirection) lines.push(`Medium: ${roll(bright ? BRIGHT_RENDERS : OPEN_RENDERS)}.`);
   return lines.join("\n");
 }
 
@@ -1065,15 +1064,19 @@ function promptFor(
   scene: string,
   pose: string,
   detail: string,
+  redrawNote: string,
+  holdDirection: boolean,
 ) {
   const bright = Math.random() < 0.5 && !askedForDark(cards);
   const frame = widerThanWaist(cards)
     ? "Do not crop at the waist. Include the legs, feet, seat, or tail the text needs."
     : "";
   const taste = style ? `Rendering taste, without erasing a trait: ${styleHint(style)}` : "";
-  const redirect = shift
-    ? "Redirect from the previous picture. Keep the same character text, situation, and pose, and keep the character large. Change the silhouette, palette, cloth, and light."
-    : "";
+  const redirect =
+    redrawNote ||
+    (shift
+      ? "Redirect from the previous picture. Keep the same character text, situation, and pose, and keep the character large. Change the silhouette, palette, cloth, and light."
+      : "");
   return [
     "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. Food, weapons, accessories, flowers, scent, and marks are worn, held, or used as that character's emblem. Do not leave them unused on the floor or in the scenery. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
     `必ず残す意味。字義の別人や物にすり替えるな: ${drawBrief(cards)}`,
@@ -1086,7 +1089,7 @@ function promptFor(
     `状況。場所と、心情が場に出た空気に使え。独白や文字にはするな。背景は脇役: ${scene}`,
     frame,
     "Where those texts are silent, add only this:",
-    gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose),
+    gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection),
     moodFor(mode, bright),
     detailLine(detail),
     taste,
@@ -1125,8 +1128,24 @@ function sanitizeMotifs(raw: string) {
   return parts.join(", ");
 }
 
-async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[]) {
+async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[], swap: boolean) {
   const keywords = cards.map((card) => `${card.cat}: ${card.name}`).join(", ");
+  const ask = swap
+    ? [
+        "Look at this character illustration.",
+        `These keywords must stay visible: ${keywords}.`,
+        "List only motifs the picture added that those keywords do not require.",
+        "Focus on accessories, jewelry, patterns, trims, emblems, and small ornaments.",
+        "Do not list hair, face, body, clothes, props, species, or marks that a keyword asks for.",
+        "Reply with at most 8 short English noun phrases, comma-separated, and nothing else.",
+      ]
+    : [
+        "Look at this character illustration.",
+        `It was supposed to express only these keywords: ${keywords}.`,
+        "List visual features that are in the picture but are not required by those keywords.",
+        "Do not list hair, species, job, expression, or props that the keywords ask for.",
+        "Reply with at most 12 short English noun phrases, comma-separated, and nothing else.",
+      ];
   try {
     const res = await fetch("https://api.x.ai/v1/chat/completions", {
       method: "POST",
@@ -1143,16 +1162,7 @@ async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[]) {
           {
             role: "user",
             content: [
-              {
-                type: "text",
-                text: [
-                  "Look at this character illustration.",
-                  `It was supposed to express only these keywords: ${keywords}.`,
-                  "List visual features that are in the picture but are not required by those keywords.",
-                  "Do not list hair, species, job, expression, or props that the keywords ask for.",
-                  "Reply with at most 12 short English noun phrases, comma-separated, and nothing else.",
-                ].join("\n"),
-              },
+              { type: "text", text: ask.join("\n") },
               { type: "image_url", image_url: { url: imageUrl } },
             ],
           },
@@ -1169,20 +1179,24 @@ async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[]) {
 
 export const drawPortrait = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { cards?: CardIn[]; mode?: string; negative?: string; style?: string; detail?: string; shift?: boolean; previousUrl?: string; clientId?: string; brief?: string; scene?: string; pose?: string }) => {
+  .validator((input: { cards?: CardIn[]; mode?: string; negative?: string; style?: string; detail?: string; shift?: boolean; redraw?: string; previousUrl?: string; clientId?: string; brief?: string; scene?: string; pose?: string }) => {
     const mode = MODES.includes(input?.mode as Mode) ? (input.mode as Mode) : null;
     const cards = sixCards(input);
     if (!mode) throw new Error("手札が揃っていません");
     const negative = clean(String(input?.negative ?? ""), 800) || DEFAULT_NEGATIVE;
     const style = clean(String(input?.style ?? ""), 120);
     const detail = ["dense", "usual", "calm", "plain"].includes(String(input?.detail)) ? String(input?.detail) : "usual";
-    const shift = input?.shift === true;
+    const redraw = input?.redraw === "same" || input?.redraw === "motifs" || input?.redraw === "shift"
+      ? input.redraw
+      : input?.shift === true
+        ? "shift"
+        : "";
     const previousUrl = clean(String(input?.previousUrl ?? ""), 800);
     const clientId = clean(String(input?.clientId ?? ""), 64);
     const brief = clean(String(input?.brief ?? ""), 900);
     const scene = clean(String(input?.scene ?? ""), 700);
     const pose = clean(String(input?.pose ?? ""), 300);
-    return { cards, mode, negative, style, detail, shift, previousUrl, clientId, brief, scene, pose };
+    return { cards, mode, negative, style, detail, redraw, previousUrl, clientId, brief, scene, pose };
   })
   .handler(async ({ data, context }) => {
     let slotId = 0;
@@ -1211,18 +1225,39 @@ export const drawPortrait = createServerFn({ method: "POST" })
       if (!apiKey) return { ok: false as const, error: "この環境では絵を生成できません。" };
 
       let negative = data.negative;
-      if (data.shift) {
+      let redrawNote = "";
+      if (data.redraw === "shift" || data.redraw === "motifs") {
         const stored = stashed.get(context.userId)?.url;
         const imageUrl = allowedImageHost(data.previousUrl) ? data.previousUrl : stored;
-        const seen = imageUrl ? await strayMotifs(apiKey, imageUrl, data.cards) : "";
-        negative = mergeNegative(negative, seen || STRAY_FALLBACK);
+        const seen = imageUrl ? await strayMotifs(apiKey, imageUrl, data.cards, data.redraw === "motifs") : "";
+        if (data.redraw === "motifs") {
+          const motifs = seen || "extra jewelry, extra pattern, extra ornament";
+          negative = mergeNegative(negative, motifs);
+          redrawNote = `Keep every keyword visible. Do not drop a trait, a costume a keyword names, or a prop a keyword names. The previous picture added these motifs that were not requested: ${motifs}. Replace each with a different accessory, pattern, or ornament. Do not repeat those motifs. Keep the same person and pose.`;
+        } else {
+          negative = mergeNegative(negative, seen || STRAY_FALLBACK);
+        }
+      } else if (data.redraw === "same") {
+        redrawNote = "Redraw in the same direction. Keep the character, pose, palette, costume, light, and composition. Do not redesign the silhouette or invent a new costume. Keep every keyword.";
       }
 
       brief = data.brief ? stripUnsafeBrief(stripBriefChrome(data.brief)) : await characterBrief(apiKey, data.cards);
       scene = data.scene ? stripUnsafeBrief(stripBriefChrome(data.scene)) : await sceneNote(apiKey, data.cards, brief);
       if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
       const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";
-      prompt = promptFor(data.cards, data.mode, negative, data.style, data.shift, brief, scene, pose, data.detail);
+      prompt = promptFor(
+        data.cards,
+        data.mode,
+        negative,
+        data.style,
+        data.redraw === "shift",
+        brief,
+        scene,
+        pose,
+        data.detail,
+        redrawNote,
+        data.redraw === "same" || data.redraw === "motifs",
+      );
       let res: Response | undefined;
       try {
         res = await fetch("https://api.x.ai/v1/images/generations", {
@@ -1267,7 +1302,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
       const shareable = await stashImage(context.userId, url);
       await addPortraitUse(data.clientId);
       done = true;
-      return { ok: true as const, url, shareable, prompt, brief, scene, negative: data.shift ? negative : undefined };
+      return { ok: true as const, url, shareable, prompt, brief, scene, negative: data.redraw === "shift" || data.redraw === "motifs" ? negative : undefined };
     } catch (e) {
       const message = e instanceof Error && e.message ? e.message : "絵を出せませんでした。もう一度どうぞ。";
       return { ok: false as const, error: message, ...(prompt ? { prompt, brief, scene } : {}) };

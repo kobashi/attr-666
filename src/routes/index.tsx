@@ -864,7 +864,7 @@ const DETAIL_LEVELS = [
 
 function Portrait() {
   const [busy, setBusy] = useState(false);
-  const [job, setJob] = useState<"brief" | "scene" | "pose" | "draw" | "shift">("brief");
+  const [job, setJob] = useState<"brief" | "scene" | "pose" | "draw" | "same" | "motifs" | "shift">("brief");
   const [sharing, setSharing] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
@@ -1047,9 +1047,9 @@ function Portrait() {
     setHint(opened ? null : "投稿画面を開けませんでした。下の文をコピーしてXへ貼ってください。");
   }
 
-  async function generate(shift: boolean) {
+  async function generate(redraw: "" | "same" | "motifs" | "shift") {
     const live = readHand();
-    const source = shift && drawn ? drawn : live;
+    const source = redraw && drawn ? drawn : live;
     if (source.cards.length !== 6 || source.cards.some((c) => !c.name || !c.cat)) {
       setError("先に6枚引いてください。");
       return;
@@ -1062,12 +1062,12 @@ function Portrait() {
       setError("先にポーズを作ってください。");
       return;
     }
-    if (shift && !url) {
+    if (redraw && !url) {
       setError("先に一度描いてください。");
       return;
     }
-    const firstDraw = !shift && !url;
-    setJob(shift ? "shift" : "draw");
+    const firstDraw = !redraw && !url;
+    setJob(redraw || "draw");
     setBusy(true);
     setError(null);
     setHint(null);
@@ -1079,8 +1079,8 @@ function Portrait() {
           negative,
           style,
           detail,
-          shift,
-          previousUrl: shift ? (url ?? "") : "",
+          redraw,
+          previousUrl: redraw ? (url ?? "") : "",
           clientId: keepClientId(),
           brief,
           scene,
@@ -1265,7 +1265,7 @@ function Portrait() {
                 初期値に戻す
               </button>
             </details>
-            <button className="draw" type="button" disabled={busy} onClick={() => void generate(false)}>
+            <button className="draw" type="button" disabled={busy} onClick={() => void generate("")}>
               {busy && job === "draw" ? "描いています…" : "この内容で描く"}
             </button>
           </>
@@ -1280,7 +1280,13 @@ function Portrait() {
         ) : null}
         {url ? (
           <div className="portraitActions">
-            <button className="ghost" type="button" disabled={busy} onClick={() => void generate(true)}>
+            <button className="ghost" type="button" disabled={busy} onClick={() => void generate("same")}>
+              {busy && job === "same" ? "同じ方向で描き直しています…" : "同じ方向で描き直す"}
+            </button>
+            <button className="ghost" type="button" disabled={busy} onClick={() => void generate("motifs")}>
+              {busy && job === "motifs" ? "付け足しを別の物にしています…" : "付け足しを変える"}
+            </button>
+            <button className="ghost" type="button" disabled={busy} onClick={() => void generate("shift")}>
               {busy && job === "shift" ? "絵を見て方向を変えています…" : "方向を変えて描く"}
             </button>
           </div>
