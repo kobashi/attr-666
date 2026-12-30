@@ -854,7 +854,7 @@ function openPostWindow(file: File, text: string) {
   return true;
 }
 
-const STYLE_PRESETS = ["現代アニメ", "90年代セル", "少年誌のインク", "少女漫画", "厚塗り", "水彩", "カートゥーン", "デフォルメ", "劇画", "3Dキャラ"];
+const STYLE_PRESETS = ["現代アニメ", "90年代セル", "少年誌のインク", "少女漫画", "厚塗り", "水彩", "アーティスティック", "カートゥーン", "デフォルメ", "極デフォルメ", "劇画", "3Dキャラ"];
 const DETAIL_LEVELS = [
   ["dense", "緻密"],
   ["usual", "標準"],

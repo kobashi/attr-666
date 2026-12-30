@@ -1295,7 +1295,11 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
     lines.push(`Do not override these eyes or makeup: ${namedFace.map((card) => card.name).join(", ")}.`);
   } else if (!holdDirection) {
     lines.push(`Gaze, unless a pose already sets it: ${roll(OPEN_GAZES)}. Not a bowed head or eyes on the floor.`);
-    lines.push(faceCast(cards, hint));
+    lines.push(
+      style === "カートゥーン" || style === "デフォルメ" || style === "極デフォルメ"
+        ? "The face may be plain or odd. Keep the drawing method above. Do not rebuild it as an anime face or a realistic portrait."
+        : faceCast(cards, hint),
+    );
   }
   let clothExtra = "";
   if (!aboutCostume(cards) && !holdDirection) {
@@ -1338,18 +1342,20 @@ function detailLine(detail: string) {
 
 function styleHint(style: string) {
   const known: Record<string, string> = {
-    現代アニメ: "current TV anime",
-    "90年代セル": "1990s cel animation",
-    少年誌のインク: "shonen magazine ink",
-    少女漫画: "shoujo manga",
-    厚塗り: "thick digital paint",
-    水彩: "watercolor",
-    カートゥーン: "cartoon with graphic shapes, not an anime beauty",
-    デフォルメ: "super-deformed, large head and short body",
-    劇画: "gekiga, heavy realistic manga ink, not cute",
-    "3Dキャラ": "3D character, toon-shaded game model, not a photograph",
+    現代アニメ: "TV anime cel. Clean line, flat shadow shapes, small nose and mouth, large reflective eyes. Not thick paint, and not a Western cartoon.",
+    "90年代セル": "1990s cel. Hard-edged shadow, few colors, a slightly thick line, simple highlights. Not a modern glossy anime face.",
+    少年誌のインク: "Weekly shonen ink. Strong contour, hard shadow or tone, an angular face. Not soft shoujo, and not painterly.",
+    少女漫画: "Shoujo manga. Fine decorative line, large patterned eyes, open space, delicate hair. Not shonen ink, and not a thick cartoon outline.",
+    厚塗り: "Thick digital paint. Soft edges, layered color, light modeled by paint. Not flat cel bands.",
+    水彩: "Watercolor on paper. Translucent washes, paper grain, bleeding edges. Not cel shading, and not a heavy ink contour.",
+    アーティスティック: "An artwork, not a character model sheet. Visible brush or uneven line, color chosen for the picture. The face stays readable, but it is not an idol face and not cel-shaded anime. Not a photo, and not a 3D render.",
+    カートゥーン: "A Western cartoon. Thick even outline, flat color, graphic shapes, simplified hands. The face is a cartoon design, not an anime beauty.",
+    デフォルメ: "Super-deformed. The head is about half the height, the body and limbs are short, the hands are simple. Not normal anime proportions, and not a stick figure.",
+    極デフォルメ: "Simpler than super-deformed. A few large geometric shapes: a huge round or oval head, a tiny torso, limbs as tubes or sticks. Eyes are flat graphic shapes, not anime irises with stacked highlights. One thick contour, flat color, almost no shading. Not chibi anime.",
+    劇画: "Gekiga. Heavy realistic manga ink, harsh shadow, adult proportions, a lined face. Not cute, and not large anime eyes.",
+    "3Dキャラ": "A 3D toon-shaded game model. Solid volume, simple materials, game lighting. Not a photograph, and not a flat drawing.",
   };
-  return known[style] ?? style;
+  return known[style] ?? `Draw in this manner, not as a default anime face: ${style}`;
 }
 
 const LIMB_DELTA = new Set(["多腕", "触手", "四足", "隻腕", "不定形", "融合", "群体"]);
@@ -1578,7 +1584,7 @@ function promptFor(
   const frame = widerThanWaist(cards)
     ? "Do not crop at the waist. Include the legs, feet, seat, or tail the text needs."
     : "";
-  const taste = style ? `Rendering taste, without erasing a trait: ${styleHint(style)}` : "";
+  const taste = style ? `How to draw. Keep every named trait, but construct the picture this way: ${styleHint(style)}` : "";
   const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail, safeOrnament);
   const filler = fillerPlan(steerOrnament && aboutCostume(cards), cards, detail, safeOrnament);
   const ban = dropStray ? ornamentBan(cards, `${gaps.extra}\n${filler.chosen}`) : "";
@@ -1590,6 +1596,7 @@ function promptFor(
   return [
     banLine,
     "One clothed adult, large in the frame, the only subject. The background is only the place behind them.",
+    taste,
     "Every keyword is a trait of this person. Follow the Japanese notes. Do not split a word into an object, or turn a temperament into another person, a monster, or a machine.",
     `意味: ${drawBrief(cards)}`,
     faceLine(cards),
@@ -1600,7 +1607,6 @@ function promptFor(
     gaps.text,
     moodFor(mode, bright),
     detailLine(detail),
-    taste,
     redirect,
     bodyLine(cards),
     fillerLine,
