@@ -266,7 +266,7 @@ function briefRequest(
           "世界の内側から漏れる声にしろ。解説者の声にするな。「この者は」「〜という性格だ」で定義するな。",
           `直接触れる属性は次の二つだけ。名指しや定義はするな。意味が一言に滲むように置け: ${prose.direct}`,
           `暗喩で触れる属性は次の二つ。語そのものは出すな。別の像にずらして滲ませろ: ${prose.metaphor}`,
-          `次の二つは文章に入れるな。名もほのめかしも書くな。絵に残せ: ${prose.rest}`,
+          `次の二つは文章に入れるな。名もほのめかしも書くな。絵では、その人の属性として描け。人に描きにくければ持ち物か背景で代用してよい: ${prose.rest}`,
           prosePatternLine(prose.pattern),
           prose.pattern === "line"
             ? "「その場では」「ながら」「空気は」で始めるな。台詞はかぎ括弧で一つ。話者の新しい名は付けるな。地の文で台詞を説明するな。"
@@ -290,7 +290,7 @@ function briefRequest(
       : form === "goose"
         ? [
             "カードの下に置く、短い節を書け。絵の説明にも、教訓にもするな。",
-            "属性は一つか二つだけ節の像にしろ。残りは絵に残せ。",
+            "属性は一つか二つだけ節の像にしろ。残りは絵で、その人の属性として描け。人に描きにくければ持ち物か背景で代用してよい。",
           ]
         : [
           "6つの属性から、一読で残るフレーバーテキストを書け。",
@@ -376,10 +376,10 @@ function cardLines(cards: CardIn[]) {
   return cards
     .map((card, index) => {
       const kind = AS_PROP.has(card.cat)
-        ? "小物か場所。人そのものにはしない"
+        ? "まずこの人の属性として読め。人に描きにくいときだけ、その人の持ち物か、すぐ後ろの背景で代用してよい。別の主役にするな"
         : isTraitCat(card.cat)
-          ? "気質や口調。続柄、職業、年齢、種族、衣装、道具、相方にはしない"
-          : "人の属性。体に描くか、他の語との関係で見せる";
+          ? "この人の気質や口調。続柄、職業、年齢、種族、衣装、道具、相方にはしない"
+          : "この人の属性。体、気質、関係で見せる。困難なときだけ持ち物か背景で代用してよい";
       return `${index + 1}. ${card.name}（${card.cat}）。${kind}`;
     })
     .join("\n");
@@ -468,7 +468,7 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
   const prose = form === "prose" ? assignProse(cards) : null;
   const gooseHint =
     form === "goose"
-      ? `節に使ってよい属性。一つ、または両方。ほかは絵に残せ: ${[...cards]
+      ? `節に使ってよい属性。一つ、または両方。ほかは絵で、その人の属性として扱え。人に描きにくければ持ち物か背景で代用してよい: ${[...cards]
           .sort(() => Math.random() - 0.5)
           .slice(0, 2)
           .map((card) => `${card.name}（${card.cat}）`)
@@ -499,7 +499,7 @@ function sceneRequest(lines: string, brief: string, sense: string) {
     "3文。キャラのすぐ周りにある場所、光か時間、手の届く物を書け。心情の説明は足すな。",
     "6つの属性のうち、フレーバーが使わなかった見た目、場所、小物は、単語を並べずに情景へ残せ。",
     "性格や口調は空気に滲ませてよい。母親や子どもや職業や年齢には変えるな。",
-    "背景は脇役。風景、建物、群衆、空を主役にするな。引きの絵や展望にはするな。",
+    "属性はまずその人のもの。背景や小物は、人に描きにくい語の代用に限る。風景、建物、群衆、空を主役にするな。引きの絵や展望にはするな。",
     "新しい職業、新しい種類の服、新しい顔、新しい種族、新しい運命は足すな。",
     "全身のポーズは書くな。立っている、座っている、寝ている、とは書かない。",
     "前置きと見出しは書くな。注釈や括弧の補足は本文に書くな。",
@@ -1056,7 +1056,7 @@ function promptFor(
     ? "Redirect from the previous picture. Keep the same character text, situation, and pose, and keep the character large. Change the silhouette, palette, cloth, and light."
     : "";
   return [
-    "Draw one clothed adult, large in the frame and clearly the subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
+    "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. If a word cannot be shown on the body, the temperament, or the relation, substitute an object they hold or the place directly behind them. That substitute is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
     `必ず残す意味。字義の別人や物にすり替えるな: ${drawBrief(cards)}`,
     faceLine(cards),
     "Composition stays on the character. The background is only the place directly behind them. No scenic vista, no crowd, no establishing shot, and no tiny distant figure.",
