@@ -1383,23 +1383,43 @@ function footLine(cards: CardIn[]) {
 }
 
 const FILLER_DIRECTIONS = [
-  "a rose, a petal, or a floral print",
-  "a thin chain, a cross, or a small metal charm",
   "plain stitching, pockets, and ordinary buttons",
   "paper, a ticket, or a simple sticker",
   "stripes, checks, or a small geometric print",
   "a cloth badge or a plain pin",
-  "a glass bead, a pearl, or a bell",
   "tape, a sewn patch, or a cloth label",
   "a pen, a strap, or a plain key ring",
   "a cuff, a scarf edge, or an umbrella handle",
-  "lace edging or a ribbon",
-  "a tiny skull, web, or bat mark",
+  "a wooden toggle or a cord stopper",
+  "a folded handkerchief or a knit rib",
+  "a canvas patch or a snap button",
+  "a zipper pull or a belt keeper",
+  "a ceramic bead or a matte button",
+  "a drawstring or a fabric bow",
+  "a pencil, a notebook corner, or a cloth loop",
+  "a velcro tab or a rubber fastener",
+  "a single colored thread or a darned patch",
 ];
+
+function asksFlower(cards: CardIn[]) {
+  return cards.some(
+    (card) => card.cat !== "関係" && /薔薇|百合|桜|椿|花束|ブーケ|彼岸花|曼珠沙華|鈴蘭|トリカブト|花柄|押し花|造花|生花|花びら|コサージュ|夜咲き|黒い花/.test(card.name),
+  );
+}
+
+function strayOrnamentNegative(cards: CardIn[]) {
+  const names = cards.map((card) => card.name).join("\n");
+  const bits = [];
+  if (!asksFlower(cards)) bits.push("rose, flower, floral print, petals");
+  if (!/チェーン|鎖(?!骨)/.test(names)) bits.push("chain, chain necklace, chained accessory");
+  if (!/金縁|金刺繍|ゴールド|金箔|刺繍|縁取り/.test(names)) bits.push("gold trim, gold edging, gold embroidery, embroidered motif");
+  if (!/小瓶|薬瓶|香水|ポーション|試験管|硝子瓶|ガラス瓶/.test(names)) bits.push("glass vial, potion bottle, small glass bottle");
+  return bits.join(", ");
+}
 
 function fillerLine(steer: boolean) {
   if (!steer) return "";
-  return `If you add an ornament that no keyword names, prefer this direction and no second family: ${roll(FILLER_DIRECTIONS)}. Do not use the same rose-and-chain set on every picture. A keyword that names a rose, a chain, or another ornament still wins.`;
+  return `If you add an ornament that no keyword names, use only this family and no second family: ${roll(FILLER_DIRECTIONS)}.`;
 }
 
 function limbNegative(cards: CardIn[], negative: string) {
@@ -1436,7 +1456,7 @@ function promptFor(
       ? "Redirect from the previous picture. Keep the same character text, situation, and pose idea, and keep the character large. Change the silhouette, palette, cloth, and light. Unrequested ornaments are the part that changes. Replace them. Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand."
       : "");
   return [
-    "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. Food, weapons, accessories, flowers, scent, and marks may be worn, held, or set beside them. A hand does not have to hold them. Do not break the hands or the feet. Shoes may be off. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
+    "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. A keyword that is food, a weapon, an accessory, a flower, a scent, or a mark may be worn, held, or set beside them. A hand does not have to hold them. Do not break the hands or the feet. Shoes may be off. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
     "Read each keyword by the Japanese note in this prompt, and by its category. Do not split a word into a literal object.",
     `必ず残す意味。字義の別人や物にすり替えるな: ${drawBrief(cards)}`,
     faceLine(cards),
@@ -1459,7 +1479,7 @@ function promptFor(
     footLine(cards),
     fillerLine(steerOrnament),
     "Negative prompt:",
-    [LOCKED_NEGATIVE, limbNegative(cards, negative)].filter(Boolean).join(", "),
+    [LOCKED_NEGATIVE, limbNegative(cards, negative), strayOrnamentNegative(cards)].filter(Boolean).join(", "),
   ]
     .filter(Boolean)
     .join("\n");
@@ -1601,7 +1621,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
         if (data.redraw === "motifs") {
           const motifs = seen || "extra prop, extra weapon, extra pattern";
           negative = mergeNegative(negative, motifs);
-          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Those unrequested objects are the part that changes. Replace each with a different accessory, pattern, prop, or weapon. Keep the same person and the pose idea. Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand.`;
+          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Those unrequested objects are the part that changes. Replace each with one ordinary object from another family, such as cloth, paper, a stitch, a pocket, or a plain fastener. Keep the same person and the pose idea. Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand.`;
         } else {
           negative = mergeNegative(negative, seen || STRAY_FALLBACK);
         }
