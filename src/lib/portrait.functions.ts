@@ -1281,7 +1281,7 @@ const BRIGHT_RENDERS = [
   "gekiga ink in a well-lit scene, not cute",
 ];
 
-function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, brief: string, pose: string, holdDirection = false) {
+function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, brief: string, pose: string, holdDirection = false, detail = "usual") {
   const poseCue = pose
     ? `Pose. Draw this body pose. Do not replace it with standing or sitting: ${pose}`
     : poseSpecified(brief)
@@ -1297,11 +1297,7 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
     lines.push(`Gaze, unless a pose already sets it: ${roll(OPEN_GAZES)}. Not a bowed head or eyes on the floor.`);
     lines.push(faceCast(cards, hint));
   }
-  if (!aboutCostume(cards) && !holdDirection) {
-    lines.push(
-      `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. Cloth design, on the clothes and not as a separate object: ${roll(CLOTH_PATTERNS)}. At most one added wearable: ${roll(CLOTH_WEAR)}.`,
-    );
-  }
+  if (!aboutCostume(cards) && !holdDirection) lines.push(clothLine(cards, detail));
   if (!style && !holdDirection) lines.push(`Medium: ${roll(bright ? BRIGHT_RENDERS : OPEN_RENDERS)}.`);
   return lines.join("\n");
 }
@@ -1447,8 +1443,32 @@ const CLOTH_WEAR = [
   "a small glass bottle kept in a pocket",
 ];
 
-function fillerLine(steer: boolean) {
+function clothTone(cards: CardIn[]) {
+  const text = cards.map((card) => `${card.name}\n${card.cat}`).join("\n");
+  const plain = /塩顔|地味|質素|清貧|無地|シンプル|ナチュラル|ボーイッシュ|無機質|無感情|無表情|ダウナー|陰キャ|根暗|寡黙|無口|無愛想|帰宅部|真面目|すっぴん|禁欲|ストイック|ミニマル|清楚|クーデレ/.test(text);
+  const ornate = /ゴシック|ロリータ|ゴスロリ|アイドル|お嬢|ギャル|量産型|地雷|派手|チャラ|ホスト|ビジュアル|魔法少女|フリル|キラキラ|ティアラ|王女|セレブ|港区/.test(text);
+  if (plain && !ornate) return "plain";
+  if (ornate && !plain) return "ornate";
+  return "open";
+}
+
+const BARE_CLOTH = "Solid cloth, no print and no pattern. No added hat, tie, gloves, scarf, jewelry, chain, flower, embroidery, or bottle.";
+
+function clothLine(cards: CardIn[], detail: string) {
+  const tone = detail === "plain" ? "plain" : clothTone(cards);
+  const bare = tone === "plain" || (tone === "open" && Math.random() < 0.34);
+  if (bare) return `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. ${BARE_CLOTH}`;
+  const patterns = tone === "ornate" ? CLOTH_PATTERNS.filter((item) => item !== "a solid color") : CLOTH_PATTERNS;
+  const wear = tone === "ornate" ? CLOTH_WEAR.filter((item) => item !== "nothing extra") : CLOTH_WEAR;
+  return `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. Cloth design, on the clothes and not as a separate object: ${roll(patterns)}. At most one added wearable: ${roll(wear)}.`;
+}
+
+function fillerLine(steer: boolean, cards: CardIn[], detail: string) {
   if (!steer) return "";
+  const tone = detail === "plain" ? "plain" : clothTone(cards);
+  if (tone === "plain" || (tone === "open" && Math.random() < 0.4)) {
+    return "The clothes are already named. Do not add a print, a hat, jewelry, a chain, a flower, embroidery, or a bottle that no keyword names.";
+  }
   return `The clothes are already named. If you add an ornament that no keyword names, use only this family and no second family: ${roll(FILLER_DIRECTIONS)}.`;
 }
 
@@ -1498,7 +1518,7 @@ function promptFor(
     `状況。場所と、心情が場に出た空気に使え。独白や文字にはするな。背景は脇役: ${scene}`,
     frame,
     "Where those texts are silent, add only this:",
-    gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection),
+    gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail),
     moodFor(mode, bright),
     detailLine(detail),
     taste,
@@ -1507,7 +1527,7 @@ function promptFor(
     limbLine(cards),
     gripLine(cards),
     footLine(cards),
-    fillerLine(steerOrnament && aboutCostume(cards)),
+    fillerLine(steerOrnament && aboutCostume(cards), cards, detail),
     "Negative prompt:",
     [LOCKED_NEGATIVE, limbNegative(cards, negative)].filter(Boolean).join(", "),
   ]
