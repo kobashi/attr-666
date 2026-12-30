@@ -199,17 +199,51 @@ function fallbackBrief() {
   return "言葉にしない熱が、仕草の手前で揺れている。";
 }
 
-type FlavorForm = "prose" | "hokku" | "tanka" | "sonnet" | "zekku" | "goose" | "rap" | "riddle";
+type FlavorForm =
+  | "prose"
+  | "hokku"
+  | "senryu"
+  | "tanka"
+  | "sonnet"
+  | "zekku"
+  | "goose"
+  | "rap"
+  | "riddle"
+  | "dodoitsu"
+  | "chant"
+  | "graffiti"
+  | "catch";
 type ProsePattern = "question" | "break" | "rhetoric" | "omit" | "order" | "line";
 
 function pickFlavorForm(): FlavorForm {
-  const roll = Math.random();
-  if (roll < 0.52) return "prose";
-  if (roll < 0.64) return "goose";
-  if (roll < 0.74) return "rap";
-  if (roll < 0.84) return "riddle";
-  const poems: FlavorForm[] = ["hokku", "tanka", "sonnet", "zekku"];
-  return poems[Math.floor(Math.random() * poems.length)] ?? "prose";
+  if (Math.random() < 0.48) return "prose";
+  const five = Math.random() < 0.5 ? "hokku" : "senryu";
+  const forms: FlavorForm[] = [
+    "goose",
+    "rap",
+    "riddle",
+    "tanka",
+    "sonnet",
+    "zekku",
+    "dodoitsu",
+    "chant",
+    "graffiti",
+    "catch",
+    five,
+  ];
+  return forms[Math.floor(Math.random() * forms.length)] ?? "prose";
+}
+
+function shortForm(form: FlavorForm) {
+  return (
+    form === "goose" ||
+    form === "rap" ||
+    form === "riddle" ||
+    form === "dodoitsu" ||
+    form === "chant" ||
+    form === "graffiti" ||
+    form === "catch"
+  );
 }
 
 function pickProsePattern(): ProsePattern {
@@ -274,7 +308,17 @@ function briefRequest(
           ? "語りはラップの文句そのもの。自己紹介も解説もするな。"
           : form === "riddle"
             ? "語りは問いそのもの。答えも解説もするな。"
-            : form === "prose"
+            : form === "senryu"
+              ? "語りは人の癖を突く一句。季語も説明もするな。"
+              : form === "dodoitsu"
+                ? "語りは口ずさみそのもの。説明も教訓もするな。"
+                : form === "chant"
+                  ? "語りは唱えそのもの。効果の解説はするな。"
+                  : form === "graffiti"
+                    ? "語りは壁に残った一行。署名も説明もするな。"
+                    : form === "catch"
+                      ? "語りは広告の一文。商品説明はするな。"
+                      : form === "prose"
         ? outside
           ? "語りは第三者。状況の報告にはしない。"
           : "語りは本人に寄せてよい。日記にも状況説明にもしない。"
@@ -295,8 +339,10 @@ function briefRequest(
             ? "「その場では」「ながら」「空気は」で始めるな。台詞はかぎ括弧で一つ。話者の新しい名は付けるな。地の文で台詞を説明するな。"
             : "「その場では」「ながら」「空気は」で始めるな。台詞を使うならかぎ括弧で一つまで。話者の新しい名は付けるな。",
         ].join("\n")
-      : form === "hokku"
-        ? "形式は俳句。五・七・五。三行だけを、行ごとに改行して返せ。題、季語の注、解説、作者名は書くな。季語が属性に無ければ足すな。結びの行で印象を切れ。"
+      : form === "hokku" || form === "senryu"
+        ? form === "senryu"
+          ? "形式は川柳。五・七・五。三行だけを、行ごとに改行して返せ。季語は足すな。人の癖を突け。題、解説、作者名は書くな。結びの行で印象を切れ。"
+          : "形式は俳句。五・七・五。三行だけを、行ごとに改行して返せ。題、季語の注、解説、作者名は書くな。季語が属性に無ければ足すな。結びの行で印象を切れ。"
         : form === "tanka"
           ? "形式は短歌。五・七・五・七・七。五行だけを、行ごとに改行して返せ。題も解説も書くな。結句で印象を置け。"
           : form === "zekku"
@@ -307,20 +353,36 @@ function briefRequest(
                 ? "形式はオリジナルの四行ラップ。行ごとに改行。各行は短く、行末の音か拍を揃えろ。四行のうち二行以上は、同じ母音か同じ語尾で踏め。既存の曲、有名人の韻、サビの文句は使うな。説明も題も書くな。年齢を幼くするな。"
                 : form === "riddle"
                   ? "形式はなぞなぞ。問いを一行か二行。行ごとに改行してよい。答えは書くな。絵と読み手が答える。既存のなぞなぞは使うな。「なぞなぞ」「答え」「ヒント」という見出しは書くな。年齢を幼くするな。子どもは描くな。"
-                  : "形式はソネット。十四行。各行は短く、行ごとに改行して返せ。題、行番号、解説は書くな。前半で像を置き、最後の二行で印象をひっくり返せ。韻は踏めなくてもよい。説明文にするな。";
+                  : form === "dodoitsu"
+                    ? "形式は都々逸。七・七・七・五。四行だけを、行ごとに改行。口語で、恋か愚痴の調子。題も解説も書くな。既存の都々逸は使うな。結びの行で印象を置け。"
+                    : form === "chant"
+                      ? "形式は詠唱。一行か二行。行ごとに改行してよい。魔法、祈り、誓いの唱えだけ。効果の説明、題、詠唱という見出しは書くな。既存の呪文は使うな。"
+                      : form === "graffiti"
+                        ? "形式は落書。一行だけ。壁に残った文句。署名、日付、説明は書くな。既存の標語は使うな。"
+                        : form === "catch"
+                          ? "形式はキャッチコピー。一行だけ。広告の一文。商品の説明、社名、題は書くな。既存の広告文句は使うな。"
+                          : "形式はソネット。十四行。各行は短く、行ごとに改行して返せ。題、行番号、解説は書くな。前半で像を置き、最後の二行で印象をひっくり返せ。韻は踏めなくてもよい。説明文にするな。";
   const lead =
     form === "prose"
       ? [
           "カードの下に置くフレーバーテキストを書け。絵の説明にも、人物の紹介にもするな。",
           `属性は文章に全部入れない。${jpCount(prose?.directN ?? 2)}つは一言に滲ませ、${jpCount(prose?.metaphorN ?? 2)}つは暗喩。残りは絵に任せ、文章と絵を相補にしろ。`,
         ]
-      : form === "goose" || form === "rap" || form === "riddle"
+      : shortForm(form)
         ? [
             form === "rap"
               ? "カードの下に置く、四行のラップを書け。絵の説明にも、曲の解説にもするな。"
               : form === "riddle"
                 ? "カードの下に置く、なぞなぞの問いだけを書け。答えも解説もするな。"
-                : "カードの下に置く、短い節を書け。絵の説明にも、教訓にもするな。",
+                : form === "dodoitsu"
+                  ? "カードの下に置く、都々逸を書け。絵の説明にも、教訓にもするな。"
+                  : form === "chant"
+                    ? "カードの下に置く、詠唱を書け。効果の解説はするな。"
+                    : form === "graffiti"
+                      ? "カードの下に置く、落書の一行を書け。署名はするな。"
+                      : form === "catch"
+                        ? "カードの下に置く、キャッチコピーを一行書け。説明はするな。"
+                        : "カードの下に置く、短い節を書け。絵の説明にも、教訓にもするな。",
             "属性は一つか二つだけ、この型の像にしろ。残りは絵で、その人の属性として描け。人に描きにくければ持ち物か背景で代用してよい。",
           ]
         : [
@@ -435,7 +497,7 @@ function cleanFlavor(value: string, max: number) {
 
 function keepFlavor(raw: string) {
   const stripped = stripUnsafeBrief(stripBriefChrome(cleanFlavor(raw, 700))).replace(
-    /^\s*(俳句|短歌|ソネット|散文|五言絶句|絶句|マザーグース|童謡|ラップ|なぞなぞ|謎々)\s*[:：]?\s*/u,
+    /^\s*(俳句|川柳|短歌|ソネット|散文|五言絶句|絶句|マザーグース|童謡|ラップ|なぞなぞ|謎々|都々逸|詠唱|落書|落書き|キャッチ(?:コピー)?)\s*[:：]?\s*/u,
     "",
   );
   const text = stripped.trim();
@@ -479,7 +541,7 @@ function normalizeZekku(text: string) {
 function tightFlavor(text: string, form: FlavorForm) {
   const lines = flavorLines(text);
   const flat = text.replace(/\s+/g, "");
-  if (lines.some((line) => /^(俳句|短歌|ソネット|五言絶句|絶句|マザーグース|童謡|ラップ|なぞなぞ|謎々|題|解説|答え)/.test(line))) return false;
+  if (lines.some((line) => /^(俳句|川柳|短歌|ソネット|五言絶句|絶句|マザーグース|童謡|ラップ|なぞなぞ|謎々|都々逸|詠唱|落書|落書き|キャッチ|題|解説|答え)/.test(line))) return false;
   if (form === "prose") {
     if (lines.length > 2 || flat.length < 12 || flat.length > 220) return false;
     const quotes = flat.match(/「[^」]{0,80}」/g) ?? [];
@@ -489,7 +551,7 @@ function tightFlavor(text: string, form: FlavorForm) {
     if (sentences.length === 0) return quotes.length === 1;
     return sentences.length <= 2;
   }
-  if (form === "hokku") return lines.length === 3 && lines.every((line) => line.length <= 18) && flat.length <= 42;
+  if (form === "hokku" || form === "senryu") return lines.length === 3 && lines.every((line) => line.length <= 18) && flat.length <= 42;
   if (form === "tanka") return lines.length === 5 && lines.every((line) => line.length <= 20) && flat.length <= 70;
   if (form === "zekku") return tightZekku(text);
   if (form === "goose") {
@@ -510,6 +572,15 @@ function tightFlavor(text: string, form: FlavorForm) {
       (/[？?]$/.test(last) || /(だ|だろ|かな|なんだ|だろう)$/.test(last))
     );
   }
+  if (form === "dodoitsu") {
+    return lines.length === 4 && lines.every((line) => line.length <= 22) && flat.length >= 12 && flat.length <= 72;
+  }
+  if (form === "chant") {
+    return lines.length >= 1 && lines.length <= 2 && lines.every((line) => line.length <= 28) && flat.length >= 6 && flat.length <= 56;
+  }
+  if (form === "graffiti" || form === "catch") {
+    return lines.length === 1 && flat.length >= 6 && flat.length <= (form === "catch" ? 28 : 36);
+  }
   return lines.length === 14 && lines.every((line) => line.length <= 28) && flat.length >= 40 && flat.length <= 320;
 }
 
@@ -519,8 +590,7 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
   const outside = Math.random() < 0.5;
   const form = pickFlavorForm();
   const prose = form === "prose" ? assignProse(cards) : null;
-  const short = form === "goose" || form === "rap" || form === "riddle";
-  const formHint = short
+  const formHint = shortForm(form)
     ? `この型に使ってよい属性。一つ、または両方。ほかは絵で、その人の属性として扱え。人に描きにくければ持ち物か背景で代用してよい: ${[...cards]
         .sort(() => Math.random() - 0.5)
         .slice(0, 2)
