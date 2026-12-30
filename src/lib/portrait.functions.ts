@@ -224,14 +224,35 @@ function prosePatternLine(pattern: ProsePattern) {
   return "余白は省略。二つのことのあいだを説明でつなぐな。関係は読み手に渡せ。";
 }
 
+function jpCount(count: number) {
+  return ["零", "一", "二", "三", "四", "五", "六"][count] ?? String(count);
+}
+
 function assignProse(cards: CardIn[]) {
+  const splits: [number, number][] = [
+    [1, 1],
+    [1, 1],
+    [1, 2],
+    [2, 1],
+    [2, 1],
+    [2, 2],
+    [2, 2],
+    [1, 3],
+    [3, 1],
+    [2, 3],
+    [3, 2],
+  ];
+  const picked = splits[Math.floor(Math.random() * splits.length)] ?? [2, 2];
+  const [directN, metaphorN] = picked;
   const order = [...cards].sort(() => Math.random() - 0.5);
   const line = (card: CardIn) => `${card.name}（${card.cat}）`;
   return {
     pattern: pickProsePattern(),
-    direct: order.slice(0, 2).map(line).join("、"),
-    metaphor: order.slice(2, 4).map(line).join("、"),
-    rest: order.slice(4).map(line).join("、"),
+    directN,
+    metaphorN,
+    direct: order.slice(0, directN).map(line).join("、"),
+    metaphor: order.slice(directN, directN + metaphorN).map(line).join("、"),
+    rest: order.slice(directN + metaphorN).map(line).join("、"),
   };
 }
 
@@ -260,9 +281,9 @@ function briefRequest(
           "形式は散文。カードの下に置く一言にしろ。ルール説明でも、絵のキャプションでも、人物紹介でもない。",
           "一文か二文。三文は超えるな。二百二十字まで。改行するな。どこにいて何があるかは書くな。",
           "世界の内側から漏れる声にしろ。解説者の声にするな。「この者は」「〜という性格だ」で定義するな。",
-          `直接触れる属性は次の二つだけ。名指しや定義はするな。意味が一言に滲むように置け: ${prose.direct}`,
-          `暗喩で触れる属性は次の二つ。語そのものは出すな。別の像にずらして滲ませろ: ${prose.metaphor}`,
-          `次の二つは文章に入れるな。名もほのめかしも書くな。絵では、その人の属性として描け。人に描きにくければ持ち物か背景で代用してよい: ${prose.rest}`,
+          `直接触れる属性は次の${jpCount(prose.directN)}つだけ。名指しや定義はするな。意味が一言に滲むように置け: ${prose.direct}`,
+          `暗喩で触れる属性は次の${jpCount(prose.metaphorN)}つ。語そのものは出すな。別の像にずらして滲ませろ: ${prose.metaphor}`,
+          `次は文章に入れるな。名もほのめかしも書くな。絵では、その人の属性として描け。人に描きにくければ持ち物か背景で代用してよい: ${prose.rest}`,
           prosePatternLine(prose.pattern),
           prose.pattern === "line"
             ? "「その場では」「ながら」「空気は」で始めるな。台詞はかぎ括弧で一つ。話者の新しい名は付けるな。地の文で台詞を説明するな。"
@@ -281,7 +302,7 @@ function briefRequest(
     form === "prose"
       ? [
           "カードの下に置くフレーバーテキストを書け。絵の説明にも、人物の紹介にもするな。",
-          "属性は四つまで。二つは一言に滲ませ、二つは暗喩。残る二つは絵に任せ、文章と絵を相補にしろ。",
+          `属性は文章に全部入れない。${jpCount(prose?.directN ?? 2)}つは一言に滲ませ、${jpCount(prose?.metaphorN ?? 2)}つは暗喩。残りは絵に任せ、文章と絵を相補にしろ。`,
         ]
       : form === "goose"
         ? [
