@@ -203,24 +203,38 @@ function fallbackBrief() {
   return "言葉にしない熱が、仕草の手前で揺れている。";
 }
 
-function briefRequest(lines: string, sense: string, outside: boolean) {
+type FlavorForm = "prose" | "hokku" | "tanka" | "sonnet";
+
+function pickFlavorForm(): FlavorForm {
+  const forms: FlavorForm[] = ["prose", "hokku", "tanka", "sonnet"];
+  return forms[Math.floor(Math.random() * forms.length)] ?? "prose";
+}
+
+function briefRequest(lines: string, sense: string, outside: boolean, form: FlavorForm) {
   const view = outside
-    ? "今回は第三者の視点で書け。誰かが見た印象を、一行で切れ。心の中の独白や一人称にはしない。台詞を足すなら、その場の誰かが一言いったせりふだけ。"
-    : "今回は本人の一行にしろ。口にしない気持ちを言い切るか、本人がこぼした短い台詞にする。日記や説明にはしない。";
+    ? "語りは第三者。心の独白や一人称の日記にはしない。台詞を入れるなら、その場の誰かが一言いったせりふ。"
+    : "語りは本人。口にしない気持ちを言い切るか、本人の短い台詞にする。日記や説明にはしない。";
+  const shape =
+    form === "prose"
+      ? "形式は散文。一文から三文。三文を超えるな。全体で百八十字まで。改行で詩にするな。説明、情景の書き起こし、気持ちの言い換えは足すな。最後の文で印象を置け。台詞はかぎ括弧で二つまで。"
+      : form === "hokku"
+        ? "形式は俳句。五・七・五。三行だけを、行ごとに改行して返せ。題、季語の注、解説、作者名は書くな。季語が属性に無ければ足すな。結びの行で印象を切れ。"
+        : form === "tanka"
+          ? "形式は短歌。五・七・五・七・七。五行だけを、行ごとに改行して返せ。題も解説も書くな。結句で印象を置け。"
+          : "形式はソネット。十四行。各行は短く、行ごとに改行して返せ。題、行番号、解説は書くな。前半で像を置き、最後の二行で印象をひっくり返せ。韻は踏めなくてもよい。説明文にするな。";
   return [
-    "6つの属性から、印象に残るフレーバーテキストを書け。",
-    "短く、洗練して、言い切れ。説明、情景の描写、気持ちの言い換えは足すな。",
-    "キーワードは並べない。説明にもしない。暗喩で、最後の一語まで使え。",
+    "6つの属性から、一読で残るフレーバーテキストを書け。",
+    "インパクトを優先しろ。綺麗なだけの文、説明、要約、属性の言い換えは書くな。",
+    "キーワードは並べない。意味は暗喩の向きだけに使え。",
     "見た目、服、持ち物、場所、種族は言葉にしない。それらは絵が残す。",
-    "台詞は使ってよい。使うならかぎ括弧で一つだけ。その台詞が本文の代わりでもよい。説明のための台詞は書くな。",
+    shape,
     view,
     lines,
-    "全体で40字から90字。一文。台詞を足すときだけ、地の文一文とかぎ括弧一つ。三文以上は書くな。",
     "新しい職業、新しい種族、新しい事件、新しい固有名は足すな。",
     "服の指定はするな。性的な行為は書かない。年齢を幼くするな。",
-    "属性の意味は暗喩の向きだけに使え。注釈、括弧の補足、単語の列挙は書くな。かぎ括弧は台詞だけに使え。",
+    "注釈、括弧の補足、単語の列挙は書くな。かぎ括弧は台詞だけに使え。",
     sense,
-    "本文だけを返す。",
+    "作品の本文だけを返す。",
   ]
     .filter(Boolean)
     .join("\n");
@@ -298,40 +312,75 @@ function cardLines(cards: CardIn[]) {
     .join("\n");
 }
 
-function tightFlavor(text: string) {
-  const body = text.replace(/\s+/g, "");
-  if (body.length < 16 || body.length > 110) return false;
-  const quotes = body.match(/「[^」]{0,48}」/g) ?? [];
-  if (quotes.length > 1) return false;
-  const prose = body.replace(/「[^」]*」/g, "");
-  const sentences = prose.split(/[。！？]/).filter((part) => part.trim());
-  return sentences.length <= 2;
+function cleanFlavor(value: string, max: number) {
+  return value
+    .replace(/\r\n/g, "\n")
+    .replace(/[\u0000-\u0008\u000b-\u001f]/g, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, max);
+}
+
+function keepFlavor(raw: string) {
+  const stripped = stripUnsafeBrief(stripBriefChrome(cleanFlavor(raw, 700))).replace(
+    /^\s*(俳句|短歌|ソネット|散文)\s*[:：]?\s*/u,
+    "",
+  );
+  const text = stripped.trim();
+  if (!text || rejectPortraitText("style", text)) return null;
+  return text;
+}
+
+function flavorLines(text: string) {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function tightFlavor(text: string, form: FlavorForm) {
+  const lines = flavorLines(text);
+  const flat = text.replace(/\s+/g, "");
+  if (lines.some((line) => /^(俳句|短歌|ソネット|題|解説)/.test(line))) return false;
+  if (form === "prose") {
+    if (lines.length > 3 || flat.length < 16 || flat.length > 180) return false;
+    const quotes = flat.match(/「[^」]{0,80}」/g) ?? [];
+    if (quotes.length > 2) return false;
+    const prose = flat.replace(/「[^」]*」/g, "");
+    const sentences = prose.split(/[。！？]/).filter((part) => part.trim());
+    return sentences.length >= 1 && sentences.length <= 3;
+  }
+  if (form === "hokku") return lines.length === 3 && lines.every((line) => line.length <= 18) && flat.length <= 42;
+  if (form === "tanka") return lines.length === 5 && lines.every((line) => line.length <= 20) && flat.length <= 70;
+  return lines.length === 14 && lines.every((line) => line.length <= 28) && flat.length >= 40 && flat.length <= 320;
 }
 
 async function characterBrief(apiKey: string, cards: CardIn[]) {
   const lines = cardLines(cards);
   const sense = writerLine(cards);
   const outside = Math.random() < 0.5;
-  let shortest = "";
+  const form = pickFlavorForm();
+  let closest = "";
   const deadline = Date.now() + 80_000;
   for (const temperature of [0.7, 0.5, 0.3, 0.2]) {
     if (Date.now() >= deadline) break;
     try {
-      const raw = await askBrief(apiKey, briefRequest(lines, sense, outside), temperature);
-      const next = keepBrief(stripPictureNotes(raw), cards);
+      const raw = await askBrief(apiKey, briefRequest(lines, sense, outside, form), temperature);
+      const next = keepFlavor(stripPictureNotes(raw));
       if (!next) continue;
-      if (!shortest || next.length < shortest.length) shortest = next;
-      if (tightFlavor(next)) return next;
+      if (!closest || next.length < closest.length) closest = next;
+      if (tightFlavor(next, form)) return next;
     } catch {
       continue;
     }
   }
-  return shortest || fallbackBrief();
+  return closest || fallbackBrief();
 }
 
 function sceneRequest(lines: string, brief: string, sense: string) {
   return [
-    "イラストの背景と、その場の状況を書け。フレーバーは短い一行なので、そちらが置かなかった心情、温度、関係の空気を、状況で補え。",
+    "イラストの背景と、その場の状況を書け。フレーバーは短い作品なので、そちらが置かなかった心情、温度、関係の空気を、状況で補え。",
     "心情は独白にしない。光、距離、間、手の届く物の扱われ方、周囲の気配として見せろ。",
     "フレーバーの文を繰り返すな。同じ比喩の言い換えもするな。フレーバーが触れなかった側面を書け。",
     "3文。キャラのすぐ周りにある場所、光か時間、手の届く物を書け。そのうち一文は、心情が場に出ている様子にしろ。",

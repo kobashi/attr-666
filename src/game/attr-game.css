@@ -1221,6 +1221,7 @@ details[open] summary:after {
   font-size: 14.5px;
   font-weight: 700;
   line-height: 1.75;
+  white-space: pre-wrap;
 }
 .readingList {
   margin: 8px 0 0;

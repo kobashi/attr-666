@@ -617,7 +617,12 @@ function postUrl() {
 
 function postText(names: string[], flavor: string) {
   const line = names.filter(Boolean).join(" × ");
-  const body = flavor.replace(/\s+/g, " ").trim();
+  const body = flavor
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   const usable = body.startsWith("一人のキャラ。") ? "" : body;
   const url = postUrl();
   const tail = url ? `\n\n${url}\n#属性カード` : "\n\n#属性カード";
