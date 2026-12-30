@@ -1494,7 +1494,7 @@ function fillerPlan(steer: boolean, cards: CardIn[], detail: string, safeOnly = 
   }
   if (tone === "plain" || (tone === "open" && Math.random() < 0.4)) {
     return {
-      line: "The clothes are already named. Do not add a print, a hat, jewelry, a chain, a flower, embroidery, or a bottle that no keyword names.",
+      line: "The clothes are already named. Do not add a second ornament family.",
       chosen: "",
     };
   }
@@ -1572,6 +1572,7 @@ function promptFor(
   holdDirection: boolean,
   steerOrnament: boolean,
   safeOrnament = false,
+  dropStray = false,
 ) {
   const bright = Math.random() < 0.5 && !askedForDark(cards);
   const frame = widerThanWaist(cards)
@@ -1580,7 +1581,7 @@ function promptFor(
   const taste = style ? `Rendering taste, without erasing a trait: ${styleHint(style)}` : "";
   const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail, safeOrnament);
   const filler = fillerPlan(steerOrnament && aboutCostume(cards), cards, detail, safeOrnament);
-  const ban = ornamentBan(cards, `${gaps.extra}\n${filler.chosen}`);
+  const ban = dropStray ? ornamentBan(cards, `${gaps.extra}\n${filler.chosen}`) : "";
   const banLine = ban ? `Avoid: ${ban}.` : "";
   const fillerLine = filler.line.startsWith("The clothes are already named. Do not add") && ban ? "" : filler.line;
   const redirect =
@@ -1745,7 +1746,6 @@ export const drawPortrait = createServerFn({ method: "POST" })
         const stored = stashed.get(context.userId)?.url;
         const imageUrl = allowedImageHost(data.previousUrl) ? data.previousUrl : stored;
         const seen = imageUrl ? await strayMotifs(apiKey, imageUrl, data.cards, data.redraw === "motifs") : "";
-        negative = mergeNegative(ornamentBan(data.cards, ""), negative);
         if (data.redraw === "motifs") {
           const motifs = seen || "extra prop, extra weapon, extra pattern";
           negative = mergeNegative(negative, motifs);
@@ -1778,6 +1778,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
         data.redraw === "same" || data.redraw === "motifs",
         data.redraw !== "same",
         redrawing,
+        Boolean(data.redraw),
       );
       const imageBody: Record<string, unknown> = {
         model: "grok-imagine-image-2.0",
