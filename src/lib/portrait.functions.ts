@@ -1281,7 +1281,7 @@ const BRIGHT_RENDERS = [
   "gekiga ink in a well-lit scene, not cute",
 ];
 
-function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, brief: string, pose: string, holdDirection = false, detail = "usual") {
+function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, brief: string, pose: string, holdDirection = false, detail = "usual", safeCloth = false) {
   const poseCue = pose
     ? `Pose. Draw this body pose. Do not replace it with standing or sitting: ${pose}`
     : poseSpecified(brief)
@@ -1299,7 +1299,7 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
   }
   let clothExtra = "";
   if (!aboutCostume(cards) && !holdDirection) {
-    const cloth = clothLine(cards, detail);
+    const cloth = clothLine(cards, detail, safeCloth);
     lines.push(cloth.text);
     clothExtra = cloth.extra;
   } else if (!holdDirection && detail !== "plain" && oddFashion(cards)) lines.push(oddClothLine());
@@ -1492,14 +1492,16 @@ function clothTone(cards: CardIn[]) {
 
 const BARE_CLOTH = "Solid cloth, no print and no pattern. No added hat, tie, gloves, scarf, jewelry, chain, flower, embroidery, or bottle.";
 
-function clothLine(cards: CardIn[], detail: string) {
+function clothLine(cards: CardIn[], detail: string, safeCloth = false) {
   const tone = detail === "plain" ? "plain" : clothTone(cards);
   if (tone === "odd") return { text: oddClothLine(), extra: "" };
   const bare = tone === "plain" || (tone === "open" && Math.random() < 0.34);
   if (bare) return { text: `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. ${BARE_CLOTH}`, extra: "" };
   if (tone === "open" && Math.random() < 0.18) return { text: oddClothLine(), extra: "" };
   const patterns = tone === "ornate" ? CLOTH_PATTERNS.filter((item) => item !== "a solid color") : CLOTH_PATTERNS;
-  const wear = tone === "ornate" ? CLOTH_WEAR.filter((item) => item !== "nothing extra") : CLOTH_WEAR;
+  const wear = (tone === "ornate" ? CLOTH_WEAR.filter((item) => item !== "nothing extra") : CLOTH_WEAR).filter(
+    (item) => !safeCloth || !/flower|floral|\bchain\b|gold|embroider|glass bottle|vial/.test(item),
+  );
   const extra = roll(wear);
   return {
     text: `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. Cloth design, on the clothes and not as a separate object: ${roll(patterns)}. At most one added wearable: ${extra}.`,
@@ -1507,7 +1509,7 @@ function clothLine(cards: CardIn[], detail: string) {
   };
 }
 
-function fillerPlan(steer: boolean, cards: CardIn[], detail: string) {
+function fillerPlan(steer: boolean, cards: CardIn[], detail: string, safeOnly = false) {
   if (!steer) return { line: "", chosen: "" };
   const tone = detail === "plain" ? "plain" : clothTone(cards);
   if (tone === "odd" || (detail !== "plain" && eccentricNamed(cards))) {
@@ -1519,7 +1521,10 @@ function fillerPlan(steer: boolean, cards: CardIn[], detail: string) {
       chosen: "",
     };
   }
-  const chosen = roll(FILLER_DIRECTIONS);
+  const pool = safeOnly
+    ? FILLER_DIRECTIONS.filter((item) => !/flower|floral|\bchain\b|gold|embroider|glass bottle|vial/.test(item))
+    : FILLER_DIRECTIONS;
+  const chosen = roll(pool);
   return {
     line: `The clothes are already named. If you add an ornament that no keyword names, use only this family and no second family: ${chosen}.`,
     chosen,
@@ -1542,6 +1547,20 @@ function asksGold(cards: CardIn[]) {
 
 function asksVial(cards: CardIn[]) {
   return cards.some((card) => /小瓶|薬瓶|香水|ポーション|試験管|硝子瓶|ガラス瓶/.test(card.name));
+}
+
+function unbanAsked(cards: CardIn[], negative: string) {
+  const drop = new Set<string>();
+  if (asksFlower(cards)) ["rose", "flower", "floral print", "petals", "bouquet"].forEach((item) => drop.add(item));
+  if (asksChain(cards)) ["chain", "chain necklace", "aiguillette", "chained accessory"].forEach((item) => drop.add(item));
+  if (asksGold(cards)) ["gold trim", "gold embroidery", "gold braid"].forEach((item) => drop.add(item));
+  if (asksVial(cards)) ["glass vial", "potion bottle", "small glass bottle"].forEach((item) => drop.add(item));
+  if (!drop.size) return negative;
+  return negative
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part && !drop.has(part.toLowerCase()))
+    .join(", ");
 }
 
 function ornamentBan(cards: CardIn[], chosen: string) {
@@ -1575,22 +1594,24 @@ function promptFor(
   redrawNote: string,
   holdDirection: boolean,
   steerOrnament: boolean,
+  safeOrnament = false,
 ) {
   const bright = Math.random() < 0.5 && !askedForDark(cards);
   const frame = widerThanWaist(cards)
     ? "Do not crop at the waist. Include the legs, feet, seat, or tail the text needs."
     : "";
   const taste = style ? `Rendering taste, without erasing a trait: ${styleHint(style)}` : "";
-  const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail);
-  const filler = fillerPlan(steerOrnament && aboutCostume(cards), cards, detail);
+  const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail, safeOrnament);
+  const filler = fillerPlan(steerOrnament && aboutCostume(cards), cards, detail, safeOrnament);
   const ban = ornamentBan(cards, `${gaps.extra}\n${filler.chosen}`);
-  const banLine = ban ? `Do not draw these. No keyword asked for them: ${ban}.` : "";
+  const banLine = ban ? `Avoid, and do not add: ${ban}.` : "";
   const redirect =
     redrawNote ||
     (shift
       ? `Redirect from the previous picture. Keep the same character text, situation, and pose idea, and keep the character large. Change the silhouette, palette, cloth, and light. ${ban ? `Remove any of these if the previous picture added them: ${ban}.` : "Unrequested ornaments are the part that changes. Replace them."} Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand.`
       : "");
   return [
+    banLine,
     "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. A keyword that is an object may be worn, held, or set beside them. A hand does not have to hold them. Do not break the hands or the feet. Shoes may be off. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
     "Read each keyword by the Japanese note in this prompt, and by its category. Do not split a word into a literal object.",
     `必ず残す意味。字義の別人や物にすり替えるな: ${drawBrief(cards)}`,
@@ -1613,9 +1634,8 @@ function promptFor(
     gripLine(cards),
     footLine(cards),
     filler.line,
-    banLine,
     "Negative prompt:",
-    [LOCKED_NEGATIVE, limbNegative(cards, negative), ban].filter(Boolean).join(", "),
+    mergeNegative(mergeNegative(LOCKED_NEGATIVE, limbNegative(cards, negative)), ban),
   ]
     .filter(Boolean)
     .join("\n");
@@ -1750,16 +1770,21 @@ export const drawPortrait = createServerFn({ method: "POST" })
 
       let negative = data.negative;
       let redrawNote = "";
-      if (data.redraw === "shift" || data.redraw === "motifs") {
+      let editUrl = "";
+      const redrawing = data.redraw === "shift" || data.redraw === "motifs";
+      if (redrawing) {
         const stored = stashed.get(context.userId)?.url;
         const imageUrl = allowedImageHost(data.previousUrl) ? data.previousUrl : stored;
         const seen = imageUrl ? await strayMotifs(apiKey, imageUrl, data.cards, data.redraw === "motifs") : "";
+        negative = mergeNegative(ornamentBan(data.cards, ""), negative);
         if (data.redraw === "motifs") {
           const motifs = seen || "extra prop, extra weapon, extra pattern";
           negative = mergeNegative(negative, motifs);
           redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Those unrequested objects are the part that changes. Replace each with one ordinary object from another family, such as cloth, paper, a stitch, a pocket, or a plain fastener. Keep the same person and the pose idea. Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand.`;
+          if (imageUrl) editUrl = imageUrl;
         } else {
           negative = mergeNegative(negative, seen || STRAY_FALLBACK);
+          if (imageUrl) editUrl = imageUrl;
         }
       } else if (data.redraw === "same") {
         redrawNote = "Redraw in the same direction. Keep the character, palette, costume, light, and the pose idea. Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand. Keep every keyword.";
@@ -1769,6 +1794,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
       scene = data.scene ? stripUnsafeBrief(stripBriefChrome(data.scene)) : await sceneNote(apiKey, data.cards, brief);
       if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
       const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";
+      negative = unbanAsked(data.cards, negative);
       prompt = promptFor(
         data.cards,
         data.mode,
@@ -1782,7 +1808,17 @@ export const drawPortrait = createServerFn({ method: "POST" })
         redrawNote,
         data.redraw === "same" || data.redraw === "motifs",
         data.redraw !== "same",
+        redrawing,
       );
+      const imageBody: Record<string, unknown> = {
+        model: "grok-imagine-image-2.0",
+        prompt,
+        n: 1,
+        resolution: "2k",
+        quality: "auto",
+        response_format: "url",
+      };
+      if (editUrl) imageBody.image = { url: editUrl, type: "image_url" };
       let res: Response | undefined;
       try {
         res = await fetch("https://api.x.ai/v1/images/generations", {
@@ -1792,15 +1828,20 @@ export const drawPortrait = createServerFn({ method: "POST" })
             Authorization: `Bearer ${apiKey}`,
           },
           signal: AbortSignal.timeout(70_000),
-          body: JSON.stringify({
-            model: "grok-imagine-image-2.0",
-            prompt,
-            n: 1,
-            resolution: "2k",
-            quality: "auto",
-            response_format: "url",
-          }),
+          body: JSON.stringify(imageBody),
         });
+        if (editUrl && res && res.status === 400) {
+          delete imageBody.image;
+          res = await fetch("https://api.x.ai/v1/images/generations", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${apiKey}`,
+            },
+            signal: AbortSignal.timeout(70_000),
+            body: JSON.stringify(imageBody),
+          });
+        }
       } catch {
         return { ok: false as const, error: "絵のサーバーに届きませんでした。通信を確認してもう一度どうぞ。", prompt, brief, scene };
       }
