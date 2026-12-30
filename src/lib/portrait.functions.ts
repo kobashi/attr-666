@@ -477,6 +477,11 @@ function keepBrief(raw: string, cards: CardIn[]) {
 const READING_RULE =
   "属性の語は、補足があるならその補足の意味だけを使え。補足が無くても、カテゴリが示す種類のまま読め。名前を漢字や部分語に分解して、別の物、道具、食べ物、紙、枠に変えるな。";
 
+const PLAIN_PROSE =
+  "本文は現代の平易な地の文で書け。口調、方言、一人称、語尾、古語、翻訳調、ネットスラング、ミームの言い回しは、この説明の文体に使うな。それらはその人がそう話す属性であり、語り手の口調にはしない。台詞で真似るな。";
+
+const SPEECH_CATS = new Set(["口調", "方言", "一人称・呼び方", "声"]);
+
 function cardLines(cards: CardIn[]) {
   return cards
     .map((card, index) => {
@@ -485,9 +490,11 @@ function cardLines(cards: CardIn[]) {
         ? "この人の記号になる品。身につける、手にする、そばに置く、のどれでもよい。手で扱わせる必要はない"
         : AS_PROP.has(card.cat)
           ? "まずこの人の属性として読め。人に描きにくいときだけ、すぐ後ろの背景で代用してよい。別の主役にするな"
-          : isTraitCat(card.cat)
-            ? "この人の気質や口調。続柄、職業、年齢、種族、衣装、道具、相方にはしない"
-            : "この人の属性。体、気質、関係、見た目で見せる。語の一部を別の物にするな";
+          : SPEECH_CATS.has(card.cat)
+            ? "この人の話し方や声。説明文の文体にはしない。方言、語尾、一人称で地の文を書くな"
+            : isTraitCat(card.cat)
+              ? "この人の気質や口調。続柄、職業、年齢、種族、衣装、道具、相方にはしない"
+              : "この人の属性。体、気質、関係、見た目で見せる。語の一部を別の物にするな";
       const gloss = note ? `補足の意味: ${note}` : "補足はない。カテゴリの種類のまま読め";
       return `${index + 1}. ${card.name}（${card.cat}）。${gloss}。${kind}`;
     })
@@ -677,7 +684,8 @@ function sceneRequest(lines: string, brief: string, sense: string, previous = ""
     "フレーバーの文を繰り返すな。同じ比喩の言い換えもするな。フレーバーが触れなかった側面を書け。",
     "3文。キャラのすぐ周りにある場所、光か時間、手の届く物を書け。心情の説明は足すな。",
     "6つの属性のうち、フレーバーが使わなかった見た目、場所、小物は、単語を並べずに情景へ残せ。",
-    "性格や口調は空気に滲ませてよい。母親や子どもや職業や年齢には変えるな。",
+    "性格は場の空気に滲ませてよい。口調、方言、一人称で本文を書くな。母親や子どもや職業や年齢には変えるな。",
+    PLAIN_PROSE,
     "属性はまずその人のもの。食べ物、武器、小物、花、香は、身につける、手にする、そばに置く、のどれでもよい。手で扱わせる必要はない。場所だけ、人に描きにくいときの背景の代用にしてよい。風景、建物、群衆、空を主役にするな。引きの絵や展望にはするな。",
     "新しい職業、新しい種類の服、新しい顔、新しい種族、新しい運命は足すな。",
     "全身のポーズは書くな。立っている、座っている、寝ている、とは書かない。",
@@ -707,7 +715,7 @@ async function sceneNote(apiKey: string, cards: CardIn[], brief: string, previou
   for (const temperature of [0.5, 0.2]) {
     if (Date.now() >= deadline) break;
     try {
-      const raw = await askBrief(apiKey, sceneRequest(lines, brief, writerLine(cards), previous, redo), temperature);
+      const raw = await askBrief(apiKey, sceneRequest(lines, brief, writerLine(cards, "picture"), previous, redo), temperature);
       const next = keepBrief(stripPictureNotes(raw), cards);
       if (next) return reviewScene(apiKey, cards, brief, next, redo);
     } catch {
@@ -723,7 +731,8 @@ function sceneReviewRequest(lines: string, brief: string, scene: string, sense: 
     READING_RULE,
     "6つの属性のうち、この状況に意味が現れていないものだけを拾え。拾うときも補足の意味で拾え。",
     "物、服、体、場所は、身につける、そばに置く、すぐ後ろの背景に出す、のどれでもよい。手で扱わせる必要はない。",
-    "気質や口調は小物に変えるな。空気に滲ませるか、拾わずに残せ。",
+    "気質や口調は小物に変えるな。空気に滲ませるか、拾わずに残せ。地の文の語尾や一人称にはするな。",
+    PLAIN_PROSE,
     "すでに扱われている属性は、言い換えて増やすな。フレーバーの心情を繰り返すな。",
     redo === "same"
       ? "下書きの場と時間帯は保て。別の場所へ移すな。"
@@ -744,7 +753,7 @@ function sceneReviewRequest(lines: string, brief: string, scene: string, sense: 
 
 async function reviewScene(apiKey: string, cards: CardIn[], brief: string, scene: string, redo: "" | "same" | "shift" = "") {
   try {
-    const raw = await askBrief(apiKey, sceneReviewRequest(cardLines(cards), brief, scene, writerLine(cards), redo), 0.2);
+    const raw = await askBrief(apiKey, sceneReviewRequest(cardLines(cards), brief, scene, writerLine(cards, "picture"), redo), 0.2);
     return keepBrief(stripPictureNotes(raw), cards) || scene;
   } catch {
     return scene;
@@ -850,7 +859,8 @@ function poseRequest(
     READING_RULE,
     "フレーバーの暗喩に合わせすぎて、服、体、持ち物、種族の特徴を隠すな。見える属性は、このポーズでも残る体勢にしろ。",
     "見た目の語があるなら、その身体や持ち物に合う姿勢を選べ。持ち物は、身につける、手にする、そばに置く、のどれでもよい。手で持たせる必要はない。持つなら、その手が届き、指が握れる体勢にしろ。手と足は破綻させるな。靴は脱げていてよい。腕や足を増やすな。静止の直立や腰かけを既定にするな。運動の瞬間、ヨガ、片手のサイン、アイドルのステップ、ヒーローの動作も、立ちや腰かけと同じ候補だ。",
-    "性格、感情、関係、口調など、見た目に出ない語だけのときは、無関係な殴りや全力疾走を足すな。気持ちは重心で見せ、体はその瞬間の形にしてよい。",
+    "性格、感情、関係、口調など、見た目に出ない語だけのときは、無関係な殴りや全力疾走を足すな。気持ちは重心で見せ、体はその瞬間の形にしてよい。口調や方言でこの文を書くな。",
+    PLAIN_PROSE,
     previous && redo ? poseRedo(previous, redo) : poseNudge(`${brief}\n${scene}\n${lines}`, previous),
     "内面は文字や吹き出しにしない。服は着ている。性的な体勢にしない。年齢を下げるな。新しい服、新しい職業、新しい場所、新しい事件は足すな。注釈や括弧の補足は本文に書くな。",
     "フレーバーの暗喩と状況に合う、一つのポーズだけ。見える属性は残せよ。",
@@ -878,7 +888,7 @@ async function poseLine(
   for (const temperature of [0.7, 0.4]) {
     if (Date.now() >= deadline) break;
     try {
-      const raw = await askBrief(apiKey, poseRequest(lines, brief, scene, previous, writerLine(cards), redo), temperature);
+      const raw = await askBrief(apiKey, poseRequest(lines, brief, scene, previous, writerLine(cards, "picture"), redo), temperature);
       const next = keepBrief(stripPictureNotes(raw), cards);
       if (next) return reviewPose(apiKey, cards, brief, scene, next, redo);
     } catch {
@@ -905,8 +915,9 @@ function poseReviewRequest(
       ? "下書きの動きの系統は保て。瞬間を直立や別の系統に戻すな。"
       : redo === "shift"
         ? "下書きの新しい系統を保て。前の系統へ戻すな。"
-        : "気質や関係は、体の向き、重心、視線、力の入れ方で見せろ。動きの瞬間、サイン、ストレッチ、アクションを、直立に戻すな。",
+        : "気質や関係は、体の向き、重心、視線、力の入れ方で見せろ。動きの瞬間、サイン、ストレッチ、アクションを、直立に戻すな。口調、方言、一人称でこの文を書くな。",
     "物は、身につける、手にする、そばに置く、のどれでもよい。手で持たせる必要はない。",
+    PLAIN_PROSE,
     "手と足は破綻させるな。靴は脱げていてよい。腕や足を増やすな。",
     "一文のまま。漏れがなければ下書きをそのまま返せ。注釈は書くな。",
     sense,
@@ -931,7 +942,7 @@ async function reviewPose(
   try {
     const raw = await askBrief(
       apiKey,
-      poseReviewRequest(cardLines(cards), brief, scene, pose, writerLine(cards), redo),
+      poseReviewRequest(cardLines(cards), brief, scene, pose, writerLine(cards, "picture"), redo),
       0.2,
     );
     return keepBrief(stripPictureNotes(raw), cards) || pose;

@@ -849,12 +849,14 @@ export function pictureNotes(cards: { name: string; cat: string }[]): PictureRea
   return notes;
 }
 
-export function writerLine(cards: { name: string; cat: string }[]) {
+export function writerLine(cards: { name: string; cat: string }[], role: "voice" | "picture" = "voice") {
   const hits = pictureNotes(cards);
   const trait = traitLine(cards);
   if (!hits.length && !trait) return "";
   const gloss = hits.length
-    ? `次の意味で書け。注釈の文や括弧の補足は本文に入れるな。${hits.map((hit) => `${hit.term}は${hit.note}`).join("。")}。`
+    ? role === "picture"
+      ? `次は絵の意味である。状況とポーズの地の文の語り口には使うな。${hits.map((hit) => `${hit.term}は${hit.note}`).join("。")}。`
+      : `次の意味で書け。注釈の文や括弧の補足は本文に入れるな。${hits.map((hit) => `${hit.term}は${hit.note}`).join("。")}。`
     : "";
   return [gloss, trait].filter(Boolean).join("\n");
 }
