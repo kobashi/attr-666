@@ -1134,9 +1134,10 @@ async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[], sw
     ? [
         "Look at this character illustration.",
         `These keywords must stay visible: ${keywords}.`,
-        "List only motifs the picture added that those keywords do not require.",
-        "Focus on accessories, jewelry, patterns, trims, emblems, and small ornaments.",
-        "Do not list hair, face, body, clothes, props, species, or marks that a keyword asks for.",
+        "List objects the picture added that those keywords do not require.",
+        "Include accessories, patterns, ornaments, small props, and weapons.",
+        "Do not list a weapon, prop, costume, or body part that a keyword names.",
+        "Do not list hair, face, species, or expression.",
         "Reply with at most 8 short English noun phrases, comma-separated, and nothing else.",
       ]
     : [
@@ -1231,9 +1232,9 @@ export const drawPortrait = createServerFn({ method: "POST" })
         const imageUrl = allowedImageHost(data.previousUrl) ? data.previousUrl : stored;
         const seen = imageUrl ? await strayMotifs(apiKey, imageUrl, data.cards, data.redraw === "motifs") : "";
         if (data.redraw === "motifs") {
-          const motifs = seen || "extra jewelry, extra pattern, extra ornament";
+          const motifs = seen || "extra prop, extra weapon, extra pattern";
           negative = mergeNegative(negative, motifs);
-          redrawNote = `Keep every keyword visible. Do not drop a trait, a costume a keyword names, or a prop a keyword names. The previous picture added these motifs that were not requested: ${motifs}. Replace each with a different accessory, pattern, or ornament. Do not repeat those motifs. Keep the same person and pose.`;
+          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Replace each with a different accessory, pattern, prop, or weapon. Do not repeat those objects. Keep the same person and pose.`;
         } else {
           negative = mergeNegative(negative, seen || STRAY_FALLBACK);
         }
