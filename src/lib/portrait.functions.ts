@@ -1297,7 +1297,11 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
     lines.push(`Gaze, unless a pose already sets it: ${roll(OPEN_GAZES)}. Not a bowed head or eyes on the floor.`);
     lines.push(faceCast(cards, hint));
   }
-  if (!aboutCostume(cards) && !holdDirection) lines.push(`No keyword names clothes. Dress them in ${roll(OPEN_CLOTHES)}.`);
+  if (!aboutCostume(cards) && !holdDirection) {
+    lines.push(
+      `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. Cloth design, on the clothes and not as a separate object: ${roll(CLOTH_PATTERNS)}. At most one added wearable: ${roll(CLOTH_WEAR)}.`,
+    );
+  }
   if (!style && !holdDirection) lines.push(`Medium: ${roll(bright ? BRIGHT_RENDERS : OPEN_RENDERS)}.`);
   return lines.join("\n");
 }
@@ -1399,27 +1403,53 @@ const FILLER_DIRECTIONS = [
   "a pencil, a notebook corner, or a cloth loop",
   "a velcro tab or a rubber fastener",
   "a single colored thread or a darned patch",
+  "one small flower, not a bouquet",
+  "one thin chain",
+  "a narrow stitched gold edge or a small embroidered mark",
+  "a small glass bottle kept in a pocket",
 ];
 
-function asksFlower(cards: CardIn[]) {
-  return cards.some(
-    (card) => card.cat !== "関係" && /薔薇|百合|桜|椿|花束|ブーケ|彼岸花|曼珠沙華|鈴蘭|トリカブト|花柄|押し花|造花|生花|花びら|コサージュ|夜咲き|黒い花/.test(card.name),
-  );
-}
+const CLOTH_PATTERNS = [
+  "a solid color",
+  "narrow stripes",
+  "a small check",
+  "gingham",
+  "a quiet dot",
+  "herringbone",
+  "a color block of two colors",
+  "ribbed knit",
+  "denim texture",
+  "windowpane check",
+  "a small floral print on one garment only",
+  "a panel of a second plain color",
+];
 
-function strayOrnamentNegative(cards: CardIn[]) {
-  const names = cards.map((card) => card.name).join("\n");
-  const bits = [];
-  if (!asksFlower(cards)) bits.push("rose, flower, floral print, petals");
-  if (!/チェーン|鎖(?!骨)/.test(names)) bits.push("chain, chain necklace, chained accessory");
-  if (!/金縁|金刺繍|ゴールド|金箔|刺繍|縁取り/.test(names)) bits.push("gold trim, gold edging, gold embroidery, embroidered motif");
-  if (!/小瓶|薬瓶|香水|ポーション|試験管|硝子瓶|ガラス瓶/.test(names)) bits.push("glass vial, potion bottle, small glass bottle");
-  return bits.join(", ");
-}
+const CLOTH_WEAR = [
+  "nothing extra",
+  "nothing extra",
+  "nothing extra",
+  "nothing extra",
+  "nothing extra",
+  "nothing extra",
+  "a knit cap",
+  "a soft scarf",
+  "a narrow belt",
+  "short gloves",
+  "a necktie",
+  "a beret",
+  "a baseball cap",
+  "patterned socks",
+  "one thin bracelet",
+  "a pocket square",
+  "a single small flower, not a bouquet",
+  "one thin chain",
+  "a narrow stitched edge or a small embroidered mark",
+  "a small glass bottle kept in a pocket",
+];
 
 function fillerLine(steer: boolean) {
   if (!steer) return "";
-  return `If you add an ornament that no keyword names, use only this family and no second family: ${roll(FILLER_DIRECTIONS)}.`;
+  return `The clothes are already named. If you add an ornament that no keyword names, use only this family and no second family: ${roll(FILLER_DIRECTIONS)}.`;
 }
 
 function limbNegative(cards: CardIn[], negative: string) {
@@ -1477,9 +1507,9 @@ function promptFor(
     limbLine(cards),
     gripLine(cards),
     footLine(cards),
-    fillerLine(steerOrnament),
+    fillerLine(steerOrnament && aboutCostume(cards)),
     "Negative prompt:",
-    [LOCKED_NEGATIVE, limbNegative(cards, negative), strayOrnamentNegative(cards)].filter(Boolean).join(", "),
+    [LOCKED_NEGATIVE, limbNegative(cards, negative)].filter(Boolean).join(", "),
   ]
     .filter(Boolean)
     .join("\n");
