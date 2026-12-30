@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { DEFAULT_NEGATIVE } from "@/lib/portrait-negative";
 import { BARE_LORI, rejectPortraitText } from "@/lib/portrait-guard";
-import { drawBrief, isTraitCat, pictureLine, pictureNotes, stripPictureNotes, writerLine } from "@/lib/portrait-gloss";
+import { drawBrief, isTraitCat, pictureNotes, stripPictureNotes, writerLine } from "@/lib/portrait-gloss";
 import { fallbackPose, poseNudge, poseRedo, poseSpecified } from "@/lib/portrait-pose";
 import { addPortraitUse } from "@/lib/usage.functions";
 
@@ -863,7 +863,7 @@ function poseRequest(
     PLAIN_PROSE,
     previous && redo ? poseRedo(previous, redo) : poseNudge(`${brief}\n${scene}\n${lines}`, previous),
     "内面は文字や吹き出しにしない。服は着ている。性的な体勢にしない。年齢を下げるな。新しい服、新しい職業、新しい場所、新しい事件は足すな。注釈や括弧の補足は本文に書くな。",
-    "フレーバーの暗喩と状況に合う、一つのポーズだけ。見える属性は残せよ。",
+    "フレーバーの暗喩と状況に合う、一つのポーズだけ。体の位置と動きだけを書け。状況やフレーバーに既にある服、場所、心情は繰り返すな。足りない属性を拾うときも、その名詞は一つだけ。",
     sense,
     `フレーバー。情感だけで、見た目の指示ではない: ${brief}`,
     scene ? `状況: ${scene}` : "",
@@ -1330,16 +1330,10 @@ function askedForDark(cards: CardIn[]) {
 }
 
 function detailLine(detail: string) {
-  if (detail === "dense") {
-    return "Detail is higher than a normal illustration. Finer cloth, small accessories, and more surface texture. Still one character, and the background stays behind them.";
-  }
-  if (detail === "calm") {
-    return "Detail is lower than a normal illustration. Broad shapes, fewer patterns, fewer tiny accessories. Keep every keyword visible.";
-  }
-  if (detail === "plain") {
-    return "Detail is minimal. Flat shapes, little texture, almost no extra ornament. Keep every keyword visible and the character readable.";
-  }
-  return "Detail stays at a normal illustration amount.";
+  if (detail === "dense") return "More surface detail than a normal illustration.";
+  if (detail === "calm") return "Less detail than a normal illustration. Broad shapes.";
+  if (detail === "plain") return "Minimal detail. Flat shapes, little texture.";
+  return "";
 }
 
 function styleHint(style: string) {
@@ -1364,30 +1358,13 @@ function limbDelta(cards: CardIn[]) {
   return cards.some((card) => LIMB_DELTA.has(card.name));
 }
 
-function limbLine(cards: CardIn[]) {
-  if (limbDelta(cards)) {
-    return "A keyword changes how many arms or legs there are. Draw that count. Do not restore a normal human set, and do not add broken joints beyond it.";
-  }
-  return "Limb check: exactly two arms and two legs, two hands with five fingers each, and two feet. Wings, tails, horns, and ears stay only if a keyword asks. No extra, missing, fused, floating, or disconnected arms or legs.";
-}
-
-function gripLine(cards: CardIn[]) {
-  const arms = limbDelta(cards)
-    ? "Use only the arms and hands the keywords allow. Do not add another limb just to hold an item."
-    : "Use exactly two arms and two hands. Do not add another hand to hold an item.";
-  return `Hands, on every redraw and the first draw: ${arms} A broken hand is repaired, not copied. If a hand holds something, the fingers close around it. The item does not fuse into the palm, pass through the arm, or grow an extra hand. Holding is optional. The item may be worn or set beside the body.`;
-}
-
 const ODD_FEET = new Set(["獣脚", "鳥脚", "四足", "蹄", "水かき"]);
 
-function footLine(cards: CardIn[]) {
-  if (cards.some((card) => ODD_FEET.has(card.name))) {
-    return "Feet: draw the feet the keywords name, such as paws, talons, or hooves. Shoes may be off. Do not add an extra foot, or a hoof floating off the leg. On a redraw, repair a broken ankle. Do not copy it.";
-  }
-  if (cards.some((card) => card.name === "裸足")) {
-    return "Feet: exactly two bare feet. Each ankle connects to one foot. Five toes on each, unless a keyword changes the foot. No shoes, no extra foot, no fused toes. On a redraw, repair a broken foot. Do not copy it.";
-  }
-  return "Feet, on every redraw and the first draw: exactly two feet, each ankle connected. No extra foot, no fused toes, and no melted heel. Shoes may be on, half off, or set aside. A shoe that is on does not swallow both feet or grow through the ankle. If a previous picture broke a foot, repair the foot. Do not copy it.";
+function bodyLine(cards: CardIn[]) {
+  if (limbDelta(cards)) return "Draw the arm and leg count the keywords name. Do not add an extra limb to hold an item.";
+  if (cards.some((card) => ODD_FEET.has(card.name))) return "Two arms and two hands. Feet are the kind the keywords name. No extra foot.";
+  if (cards.some((card) => card.name === "裸足")) return "Two arms, two hands, five fingers, two bare feet. No shoes.";
+  return "Two arms, two hands, five fingers, two feet. Shoes may be off. An item may be worn, held, or set beside the body. Do not add a hand to hold it.";
 }
 
 const FILLER_DIRECTIONS = [
@@ -1490,7 +1467,7 @@ function clothTone(cards: CardIn[]) {
   return "open";
 }
 
-const BARE_CLOTH = "Solid cloth, no print and no pattern. No added hat, tie, gloves, scarf, jewelry, chain, flower, embroidery, or bottle.";
+const BARE_CLOTH = "Solid cloth. No added wearable.";
 
 function clothLine(cards: CardIn[], detail: string, safeCloth = false) {
   const tone = detail === "plain" ? "plain" : clothTone(cards);
@@ -1604,24 +1581,19 @@ function promptFor(
   const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail, safeOrnament);
   const filler = fillerPlan(steerOrnament && aboutCostume(cards), cards, detail, safeOrnament);
   const ban = ornamentBan(cards, `${gaps.extra}\n${filler.chosen}`);
-  const banLine = ban ? `Avoid, and do not add: ${ban}.` : "";
+  const banLine = ban ? `Avoid: ${ban}.` : "";
+  const fillerLine = filler.line.startsWith("The clothes are already named. Do not add") && ban ? "" : filler.line;
   const redirect =
     redrawNote ||
-    (shift
-      ? `Redirect from the previous picture. Keep the same character text, situation, and pose idea, and keep the character large. Change the silhouette, palette, cloth, and light. ${ban ? `Remove any of these if the previous picture added them: ${ban}.` : "Unrequested ornaments are the part that changes. Replace them."} Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand.`
-      : "");
+    (shift ? "New silhouette, palette, cloth, and light. Keep the person, the text, and the pose idea." : "");
   return [
     banLine,
-    "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. A keyword that is an object may be worn, held, or set beside them. A hand does not have to hold them. Do not break the hands or the feet. Shoes may be off. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
-    "Read each keyword by the Japanese note in this prompt, and by its category. Do not split a word into a literal object.",
-    `必ず残す意味。字義の別人や物にすり替えるな: ${drawBrief(cards)}`,
+    "One clothed adult, large in the frame, the only subject. The background is only the place behind them.",
+    "Every keyword is a trait of this person. Follow the Japanese notes. Do not split a word into an object, or turn a temperament into another person, a monster, or a machine.",
+    `意味: ${drawBrief(cards)}`,
     faceLine(cards),
-    "Composition stays on the character. The background is only the place directly behind them. No scenic vista, no crowd, no establishing shot, and no tiny distant figure.",
-    "Do not fold one keyword into another, and do not turn a prop or a place into a species, a face, an age, or a job.",
-    "Do not default the face to a masterpiece protagonist. If the text reads as a side character, draw a side character.",
-    pictureLine(cards),
-    `情感。絵の心情にだけ使え。属性の代わりにはするな。文字にはするな: ${brief}`,
-    `状況。場所と、心情が場に出た空気に使え。独白や文字にはするな。背景は脇役: ${scene}`,
+    `情感。心情だけ。文字にしない: ${brief}`,
+    `状況。場所と空気。文字にしない。背景は脇役: ${scene}`,
     frame,
     "Where those texts are silent, add only this:",
     gaps.text,
@@ -1629,11 +1601,8 @@ function promptFor(
     detailLine(detail),
     taste,
     redirect,
-    "Do not letter either Japanese text onto the picture. No balloon, caption, subtitle, or sign made from them.",
-    limbLine(cards),
-    gripLine(cards),
-    footLine(cards),
-    filler.line,
+    bodyLine(cards),
+    fillerLine,
     "Negative prompt:",
     mergeNegative(mergeNegative(LOCKED_NEGATIVE, limbNegative(cards, negative)), ban),
   ]
@@ -1780,14 +1749,14 @@ export const drawPortrait = createServerFn({ method: "POST" })
         if (data.redraw === "motifs") {
           const motifs = seen || "extra prop, extra weapon, extra pattern";
           negative = mergeNegative(negative, motifs);
-          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Those unrequested objects are the part that changes. Replace each with one ordinary object from another family, such as cloth, paper, a stitch, a pocket, or a plain fastener. Keep the same person and the pose idea. Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand.`;
+          redrawNote = `Keep the person, the pose idea, and every keyword. Replace only these unrequested objects: ${motifs}.`;
           if (imageUrl) editUrl = imageUrl;
         } else {
           negative = mergeNegative(negative, seen || STRAY_FALLBACK);
           if (imageUrl) editUrl = imageUrl;
         }
       } else if (data.redraw === "same") {
-        redrawNote = "Redraw in the same direction. Keep the character, palette, costume, light, and the pose idea. Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand. Keep every keyword.";
+        redrawNote = "Same direction. Keep the person, palette, costume, light, and pose idea.";
       }
 
       brief = data.brief ? stripUnsafeBrief(stripBriefChrome(data.brief)) : (await characterBrief(apiKey, data.cards)).text;
