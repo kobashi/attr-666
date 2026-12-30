@@ -613,7 +613,7 @@ function poseRequest(lines: string, brief: string, scene: string, previous: stri
   return [
     "キャラの全身のポーズを一文で書け。",
     "フレーバーの暗喩に合わせすぎて、服、体、持ち物、種族の特徴を隠すな。見える属性は、このポーズでも残る体勢にしろ。",
-    "見た目の語があるなら、その身体や持ち物に合う姿勢を選べ。持ち物は手か衣装に付け、地面に置くだけにするな。持つポーズは、その手が届き、指が握れる体勢にしろ。腕を増やして持たせるな。持てない体勢なら、持てる体勢に変えろ。寝転がる、転ぶ、こける、跳ぶ、走る、もたれる、かがむ、よろける、も立ちや腰かけと同じ候補だ。",
+    "見た目の語があるなら、その身体や持ち物に合う姿勢を選べ。持ち物は手か衣装に付け、地面に置くだけにするな。持つポーズは、その手が届き、指が握れる体勢にしろ。足は足首から靴の中まで繋げ。靴から足がはみ出す体勢は避けろ。腕や足を増やして持たせるな。持てない体勢なら、持てる体勢に変えろ。寝転がる、転ぶ、こける、跳ぶ、走る、もたれる、かがむ、よろける、も立ちや腰かけと同じ候補だ。",
     "性格、感情、関係、口調など、見た目に出ない語だけのときは、無関係な走りやジャンプを足すな。気持ちが体に出る姿勢を一つ。視線をそらす、肩をすくめる、腕を組む、身を引く、前のめりになる、壁に寄りかかる、膝を抱える、手を伸ばしかける、力を抜く、のいずれかで見せろ。",
     "内面は文字や吹き出しにしない。服は着ている。性的な体勢にしない。年齢を下げるな。新しい服、新しい職業、新しい場所、新しい事件は足すな。注釈や括弧の補足は本文に書くな。",
     "フレーバーの暗喩と状況に合う、一つのポーズだけ。見える属性は残せよ。",
@@ -1052,6 +1052,18 @@ function gripLine(cards: CardIn[]) {
   return `Item pose, on every redraw and the first draw: ${arms} A held or worn item stays in a real hand or on the body. The fingers close around the grip. The item does not float, fuse into the palm, pass through the arm, or leave the wrist. If the pose and the item conflict, simplify the pose and keep the item held. If a previous picture broke that grip, repair the limbs. Do not copy the broken joints.`;
 }
 
+const ODD_FEET = new Set(["獣脚", "鳥脚", "四足", "蹄", "水かき"]);
+
+function footLine(cards: CardIn[]) {
+  if (cards.some((card) => ODD_FEET.has(card.name))) {
+    return "Feet: draw the feet the keywords name, such as paws, talons, or hooves. A shoe appears only if a keyword names one, and it must fit that foot. Do not add a human shoe, an extra foot, or a hoof floating off the leg. On a redraw, repair a broken ankle. Do not copy it.";
+  }
+  if (cards.some((card) => card.name === "裸足")) {
+    return "Feet: exactly two bare feet. Each ankle connects to one foot. Five toes on each, unless a keyword changes the foot. No shoes, no extra foot, no fused toes. On a redraw, repair a broken foot. Do not copy it.";
+  }
+  return "Feet and shoes, on every redraw and the first draw: exactly two feet. Each ankle enters one shoe or one foot covering. The sole, heel, and opening belong to that one foot. Toes stay inside. No extra foot, no shoe floating off the ankle, no two feet in one shoe, no foot sticking out the side, and no melted heel. If a previous picture broke a foot or a shoe, repair it. Do not copy the broken one.";
+}
+
 function limbNegative(cards: CardIn[], negative: string) {
   if (!limbDelta(cards)) return negative;
   return negative
@@ -1082,7 +1094,7 @@ function promptFor(
   const redirect =
     redrawNote ||
     (shift
-      ? "Redirect from the previous picture. Keep the same character text, situation, and pose idea, and keep the character large. Change the silhouette, palette, cloth, and light. Repair a broken grip or a broken limb. Do not copy a floating, fused, or extra-handed hold."
+      ? "Redirect from the previous picture. Keep the same character text, situation, and pose idea, and keep the character large. Change the silhouette, palette, cloth, and light. Repair a broken grip, a broken limb, a broken foot, or a shoe that does not hold the foot. Do not copy a floating, fused, or extra-handed hold."
       : "");
   return [
     "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. Food, weapons, accessories, flowers, scent, and marks are worn, held, or used as that character's emblem. Do not leave them unused on the floor or in the scenery. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
@@ -1104,6 +1116,7 @@ function promptFor(
     "Do not letter either Japanese text onto the picture. No balloon, caption, subtitle, or sign made from them.",
     limbLine(cards),
     gripLine(cards),
+    footLine(cards),
     "Negative prompt:",
     [LOCKED_NEGATIVE, limbNegative(cards, negative)].filter(Boolean).join(", "),
   ]
@@ -1242,12 +1255,12 @@ export const drawPortrait = createServerFn({ method: "POST" })
         if (data.redraw === "motifs") {
           const motifs = seen || "extra prop, extra weapon, extra pattern";
           negative = mergeNegative(negative, motifs);
-          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Replace each with a different accessory, pattern, prop, or weapon. Do not repeat those objects. Keep the same person and the pose idea. Repair a broken grip or a broken limb. Do not copy a floating, fused, or extra-handed hold.`;
+          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Replace each with a different accessory, pattern, prop, or weapon. Do not repeat those objects. Keep the same person and the pose idea. Repair a broken grip, a broken limb, a broken foot, or a shoe that does not hold the foot. Do not copy a floating, fused, or extra-handed hold.`;
         } else {
           negative = mergeNegative(negative, seen || STRAY_FALLBACK);
         }
       } else if (data.redraw === "same") {
-        redrawNote = "Redraw in the same direction. Keep the character, palette, costume, light, and the pose idea. Repair a broken grip or a broken limb. Do not copy a hand that does not connect, or an item that floats or fuses. Keep every keyword.";
+        redrawNote = "Redraw in the same direction. Keep the character, palette, costume, light, and the pose idea. Repair a broken grip, a broken limb, a broken foot, or a shoe that does not hold the foot. Do not copy a hand that does not connect, an item that floats or fuses, or a melted heel. Keep every keyword.";
       }
 
       brief = data.brief ? stripUnsafeBrief(stripBriefChrome(data.brief)) : await characterBrief(apiKey, data.cards);
