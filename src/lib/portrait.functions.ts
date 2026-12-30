@@ -512,6 +512,23 @@ function flavorLines(text: string) {
     .filter(Boolean);
 }
 
+function normalizeFlavor(text: string, form: FlavorForm) {
+  let lines = flavorLines(text).filter(
+    (line) => !/^(俳句|川柳|短歌|ソネット|五言絶句|絶句|マザーグース|童謡|ラップ|なぞなぞ|謎々|都々逸|詠唱|落書|落書き|キャッチ(?:コピー)?|題|解説|答え|ヒント)/.test(line),
+  );
+  if (form === "prose") return lines.join("").trim();
+  if (form === "riddle") {
+    const end = lines.findIndex((line) => /[？?]$/.test(line) || /(だ|だろ|かな|なんだ|だろう)。?$/.test(line));
+    lines = lines.slice(0, end >= 0 ? Math.min(end + 1, 2) : 2);
+  } else if (form === "catch" || form === "graffiti") lines = lines.slice(0, 1);
+  else if (form === "chant") lines = lines.slice(0, 2);
+  else if (form === "hokku" || form === "senryu") lines = lines.slice(0, 3);
+  else if (form === "tanka") lines = lines.slice(0, 5);
+  else if (form === "dodoitsu" || form === "rap" || form === "goose") lines = lines.slice(0, 4);
+  else if (form === "sonnet") lines = lines.slice(0, 14);
+  return lines.join("\n");
+}
+
 function fiveKanji(line: string) {
   const body = line.replace(/[^\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g, "");
   return body.length === 5;
@@ -588,25 +605,37 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
   const lines = cardLines(cards);
   const sense = writerLine(cards);
   const outside = Math.random() < 0.5;
-  const form = pickFlavorForm();
-  const prose = form === "prose" ? assignProse(cards) : null;
-  const formHint = shortForm(form)
-    ? `この型に使ってよい属性。一つ、または両方。ほかは絵で、その人の属性として扱え。人に描きにくければ持ち物か背景で代用してよい: ${[...cards]
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 2)
-        .map((card) => `${card.name}（${card.cat}）`)
-        .join("、")}`
-    : lines;
+  let active: FlavorForm = pickFlavorForm();
+  let prose = active === "prose" ? assignProse(cards) : null;
+  const hintFor = (form: FlavorForm) =>
+    shortForm(form)
+      ? `この型に使ってよい属性。一つ、または両方。ほかは絵で、その人の属性として扱え。人に描きにくければ持ち物か背景で代用してよい: ${[...cards]
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 2)
+          .map((card) => `${card.name}（${card.cat}）`)
+          .join("、")}`
+      : lines;
+  let formHint = hintFor(active);
+  let triesOnForm = 0;
   let closest = "";
   const deadline = Date.now() + 80_000;
-  for (const temperature of [0.7, 0.5, 0.3, 0.2]) {
+  for (const temperature of [0.7, 0.45, 0.5, 0.3]) {
     if (Date.now() >= deadline) break;
+    if (active !== "prose" && triesOnForm >= 2) {
+      active = "prose";
+      prose = assignProse(cards);
+      formHint = lines;
+      triesOnForm = 0;
+    }
+    triesOnForm += 1;
     try {
-      const raw = await askBrief(apiKey, briefRequest(formHint, sense, outside, form, prose), temperature);
+      const raw = await askBrief(apiKey, briefRequest(formHint, sense, outside, active, prose), temperature);
       const next = keepFlavor(stripPictureNotes(raw));
       if (!next) continue;
-      if (!closest || next.length < closest.length) closest = next;
-      if (tightFlavor(next, form)) return form === "zekku" ? normalizeZekku(next) : next;
+      const shaped = active === "zekku" ? next : normalizeFlavor(next, active);
+      if (!shaped) continue;
+      if (!closest || shaped.length < closest.length) closest = shaped;
+      if (tightFlavor(shaped, active)) return active === "zekku" ? normalizeZekku(shaped) : shaped;
     } catch {
       continue;
     }
