@@ -207,8 +207,9 @@ type FlavorForm = "prose" | "hokku" | "tanka" | "sonnet" | "zekku";
 type ProsePattern = "question" | "break" | "rhetoric" | "omit" | "order" | "line";
 
 function pickFlavorForm(): FlavorForm {
-  const forms: FlavorForm[] = ["prose", "hokku", "tanka", "sonnet", "zekku"];
-  return forms[Math.floor(Math.random() * forms.length)] ?? "prose";
+  const poems: FlavorForm[] = ["hokku", "tanka", "sonnet", "zekku"];
+  if (Math.random() < 0.7) return "prose";
+  return poems[Math.floor(Math.random() * poems.length)] ?? "prose";
 }
 
 function pickProsePattern(): ProsePattern {
@@ -256,14 +257,16 @@ function briefRequest(
   const shape =
     form === "prose" && prose
       ? [
-          "形式は散文。定型詩にはしない。一文から三文。二百二十字まで。改行するな。どこにいて何があるかは書くな。",
-          `直接入れる属性は次の二つだけ。語の意味が読めるように置け。定義や説明にはするな: ${prose.direct}`,
-          `暗喩で入れる属性は次の二つ。語そのものは出すな。別の像にずらして滲ませろ: ${prose.metaphor}`,
-          `次の二つは文章に入れるな。名もほのめかしも書くな。イラストに残せ: ${prose.rest}`,
+          "形式は散文。カードの下に置く一言にしろ。ルール説明でも、絵のキャプションでも、人物紹介でもない。",
+          "一文か二文。三文は超えるな。二百二十字まで。改行するな。どこにいて何があるかは書くな。",
+          "世界の内側から漏れる声にしろ。解説者の声にするな。「この者は」「〜という性格だ」で定義するな。",
+          `直接触れる属性は次の二つだけ。名指しや定義はするな。意味が一言に滲むように置け: ${prose.direct}`,
+          `暗喩で触れる属性は次の二つ。語そのものは出すな。別の像にずらして滲ませろ: ${prose.metaphor}`,
+          `次の二つは文章に入れるな。名もほのめかしも書くな。絵に残せ: ${prose.rest}`,
           prosePatternLine(prose.pattern),
           prose.pattern === "line"
-            ? "「その場では」「ながら」「空気は」で始めるな。台詞はかぎ括弧で一つ。地の文で台詞を説明するな。"
-            : "「その場では」「ながら」「空気は」で始めるな。台詞を使うならかぎ括弧で一つまで。",
+            ? "「その場では」「ながら」「空気は」で始めるな。台詞はかぎ括弧で一つ。話者の新しい名は付けるな。地の文で台詞を説明するな。"
+            : "「その場では」「ながら」「空気は」で始めるな。台詞を使うならかぎ括弧で一つまで。話者の新しい名は付けるな。",
         ].join("\n")
       : form === "hokku"
         ? "形式は俳句。五・七・五。三行だけを、行ごとに改行して返せ。題、季語の注、解説、作者名は書くな。季語が属性に無ければ足すな。結びの行で印象を切れ。"
@@ -275,8 +278,8 @@ function briefRequest(
   const lead =
     form === "prose"
       ? [
-          "形式のない散文で、キャラクター像を深めろ。状況の紹介文にするな。",
-          "属性は四つまで。二つは直接、二つは暗喩。残る二つは絵に任せ、文章と絵を相補にしろ。",
+          "カードの下に置くフレーバーテキストを書け。絵の説明にも、人物の紹介にもするな。",
+          "属性は四つまで。二つは一言に滲ませ、二つは暗喩。残る二つは絵に任せ、文章と絵を相補にしろ。",
         ]
       : [
           "6つの属性から、一読で残るフレーバーテキストを書け。",
@@ -429,12 +432,13 @@ function tightFlavor(text: string, form: FlavorForm) {
   const flat = text.replace(/\s+/g, "");
   if (lines.some((line) => /^(俳句|短歌|ソネット|五言絶句|絶句|題|解説)/.test(line))) return false;
   if (form === "prose") {
-    if (lines.length > 3 || flat.length < 16 || flat.length > 220) return false;
+    if (lines.length > 2 || flat.length < 12 || flat.length > 220) return false;
     const quotes = flat.match(/「[^」]{0,80}」/g) ?? [];
-    if (quotes.length > 2) return false;
+    if (quotes.length > 1) return false;
     const prose = flat.replace(/「[^」]*」/g, "");
     const sentences = prose.split(/[。！？]/).filter((part) => part.trim());
-    return sentences.length >= 1 && sentences.length <= 3;
+    if (sentences.length === 0) return quotes.length === 1;
+    return sentences.length <= 2;
   }
   if (form === "hokku") return lines.length === 3 && lines.every((line) => line.length <= 18) && flat.length <= 42;
   if (form === "tanka") return lines.length === 5 && lines.every((line) => line.length <= 20) && flat.length <= 70;
