@@ -1259,10 +1259,10 @@ function Portrait() {
           {brief ? (
             <div className="redoPair" aria-label="文章の作り直し">
               <button className="ghost" type="button" disabled={busy} onClick={() => void writeBrief("same")}>
-                {busy && job === "briefSame" ? "この型で作り直しています…" : "この型のまま"}
+                {busy && job === "briefSame" ? "同じ型で作り直しています…" : "同じ型で作り直す"}
               </button>
               <button className="ghost" type="button" disabled={busy} onClick={() => void writeBrief("shift")}>
-                {busy && job === "briefShift" ? "型を変えています…" : "型を変える"}
+                {busy && job === "briefShift" ? "別の型で作り直しています…" : "別の型で作り直す"}
               </button>
             </div>
           ) : (
@@ -1295,10 +1295,10 @@ function Portrait() {
             {scene ? (
               <div className="redoPair" aria-label="状況の作り直し">
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeScene("same")}>
-                  {busy && job === "sceneSame" ? "この場で作り直しています…" : "この場のまま"}
+                  {busy && job === "sceneSame" ? "同じ場で作り直しています…" : "同じ場で作り直す"}
                 </button>
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeScene("shift")}>
-                  {busy && job === "sceneShift" ? "場を変えています…" : "場を変える"}
+                  {busy && job === "sceneShift" ? "別の場で作り直しています…" : "別の場で作り直す"}
                 </button>
               </div>
             ) : (
@@ -1318,10 +1318,10 @@ function Portrait() {
             {pose ? (
               <div className="redoPair" aria-label="ポーズの作り直し">
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
-                  {busy && job === "poseSame" ? "この動きで作り直しています…" : "この動きのまま"}
+                  {busy && job === "poseSame" ? "同じ動きで作り直しています…" : "同じ動きで作り直す"}
                 </button>
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("shift")}>
-                  {busy && job === "poseShift" ? "動きを変えています…" : "動きを変える"}
+                  {busy && job === "poseShift" ? "別の動きで作り直しています…" : "別の動きで作り直す"}
                 </button>
               </div>
             ) : (

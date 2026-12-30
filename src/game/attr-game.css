@@ -1232,6 +1232,9 @@ details[open] summary:after {
 .redoPair .ghost {
   width: 100%;
   padding: 0 8px;
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: normal;
 }
 .stageText {
   margin: 6px 0 0;
