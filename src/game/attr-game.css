@@ -1319,6 +1319,11 @@ details[open] summary:after {
   gap: 8px;
   margin-top: 12px;
 }
+.portraitActions .portraitErr,
+.portraitActions .portraitNote {
+  flex: 1 0 100%;
+  margin: 0;
+}
 .portraitGate {
   display: flex;
   flex-wrap: wrap;

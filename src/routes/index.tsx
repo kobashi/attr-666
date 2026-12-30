@@ -876,7 +876,11 @@ function Portrait() {
   const [drawn, setDrawn] = useState<ReturnType<typeof readHand> | null>(null);
   const [caption, setCaption] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorAt, setErrorAt] = useState<
+    "brief" | "postText" | "scene" | "pose" | "draw" | "same" | "motifs" | "shift" | "postImage" | null
+  >(null);
   const [hint, setHint] = useState<string | null>(null);
+  const [hintAt, setHintAt] = useState<typeof errorAt>(null);
   const [negative, setNegative] = useState(DEFAULT_NEGATIVE);
   const [style, setStyle] = useState("");
   const [detail, setDetail] = useState<(typeof DETAIL_LEVELS)[number][0]>("usual");
@@ -934,6 +938,38 @@ function Portrait() {
     }
   }
 
+  function clearSplash() {
+    setError(null);
+    setHint(null);
+  }
+
+  function splash(
+    at: NonNullable<typeof errorAt>,
+    message: string,
+  ) {
+    setErrorAt(at);
+    setError(message);
+    setHint(null);
+  }
+
+  function splashHint(at: NonNullable<typeof errorAt>, message: string | null) {
+    setHintAt(at);
+    setHint(message);
+    if (message) setError(null);
+  }
+
+  function near(at: NonNullable<typeof errorAt>) {
+    if (error && errorAt === at) {
+      return (
+        <p className="portraitErr" role="alert">
+          {error}
+        </p>
+      );
+    }
+    if (hint && hintAt === at) return <p className="portraitNote">{hint}</p>;
+    return null;
+  }
+
   function reasonFrom(value: unknown): string {
     if (typeof value === "string") return value.trim();
     if (value instanceof Error) return value.message.trim();
@@ -955,18 +991,17 @@ function Portrait() {
   async function writeBrief() {
     const live = readHand();
     if (live.cards.length !== 6 || live.cards.some((card) => !card.name || !card.cat)) {
-      setError("先に6枚引いてください。");
+      splash("brief", "先に6枚引いてください。");
       return;
     }
     const first = !brief;
     setJob("brief");
     setBusy(true);
-    setError(null);
-    setHint(null);
+    clearSplash();
     try {
       const res = await writeCharacterText({ data: { cards: live.cards } });
       if (!res?.ok) {
-        setError(reasonFrom(res) || "文章を作れませんでした。もう一度どうぞ。");
+        splash("brief", reasonFrom(res) || "文章を作れませんでした。もう一度どうぞ。");
         return;
       }
       setBrief(res.brief);
@@ -981,6 +1016,7 @@ function Portrait() {
       }
     } catch (e) {
       setError(failMessage(e, "文章を作れませんでした。もう一度どうぞ。"));
+      setErrorAt("brief");
     } finally {
       setBusy(false);
     }
@@ -989,23 +1025,23 @@ function Portrait() {
   async function writeScene() {
     const live = readHand();
     if (!brief || live.cards.length !== 6) {
-      setError("先に文章を作ってください。");
+      splash("scene", "先に文章を作ってください。");
       return;
     }
     setJob("scene");
     setBusy(true);
-    setError(null);
-    setHint(null);
+    clearSplash();
     try {
       const res = await writeSceneNote({ data: { cards: live.cards, brief } });
       if (!res?.ok) {
-        setError(reasonFrom(res) || "状況を作れませんでした。もう一度どうぞ。");
+        splash("scene", reasonFrom(res) || "状況を作れませんでした。もう一度どうぞ。");
         return;
       }
       setScene(res.scene);
       setPose(null);
     } catch (e) {
       setError(failMessage(e, "状況を作れませんでした。もう一度どうぞ。"));
+      setErrorAt("scene");
     } finally {
       setBusy(false);
     }
@@ -1014,22 +1050,22 @@ function Portrait() {
   async function writeBodyPose() {
     const live = readHand();
     if (!brief || !scene || live.cards.length !== 6) {
-      setError("先に文章と状況を作ってください。");
+      splash("pose", "先に文章と状況を作ってください。");
       return;
     }
     setJob("pose");
     setBusy(true);
-    setError(null);
-    setHint(null);
+    clearSplash();
     try {
       const res = await writePose({ data: { cards: live.cards, brief, scene, previous: pose ?? "" } });
       if (!res?.ok) {
-        setError(reasonFrom(res) || "ポーズを作れませんでした。もう一度どうぞ。");
+        splash("pose", reasonFrom(res) || "ポーズを作れませんでした。もう一度どうぞ。");
         return;
       }
       setPose(res.skipped ? null : res.pose);
     } catch (e) {
       setError(failMessage(e, "ポーズを作れませんでした。もう一度どうぞ。"));
+      setErrorAt("pose");
     } finally {
       setBusy(false);
     }
@@ -1045,32 +1081,34 @@ function Portrait() {
       "noopener,noreferrer",
     );
     setHint(opened ? null : "投稿画面を開けませんでした。下の文をコピーしてXへ貼ってください。");
+    setHintAt("postText");
+    if (!opened) setError(null);
   }
 
   async function generate(redraw: "" | "same" | "motifs" | "shift") {
     const live = readHand();
     const source = redraw && drawn ? drawn : live;
+    const slot = redraw || "draw";
     if (source.cards.length !== 6 || source.cards.some((c) => !c.name || !c.cat)) {
-      setError("先に6枚引いてください。");
+      splash(slot, "先に6枚引いてください。");
       return;
     }
     if (!brief || !scene) {
-      setError("先に文章と状況を作ってください。");
+      splash(slot, "先に文章と状況を作ってください。");
       return;
     }
     if (!poseSpecified(brief) && !pose) {
-      setError("先にポーズを作ってください。");
+      splash(slot, "先にポーズを作ってください。");
       return;
     }
     if (redraw && !url) {
-      setError("先に一度描いてください。");
+      splash(slot, "先に一度描いてください。");
       return;
     }
     const firstDraw = !redraw && !url;
-    setJob(redraw || "draw");
+    setJob(slot);
     setBusy(true);
-    setError(null);
-    setHint(null);
+    clearSplash();
     try {
       const res = await drawPortrait({
         data: {
@@ -1088,12 +1126,12 @@ function Portrait() {
         },
       });
       if (!res || typeof res.ok !== "boolean") {
-        setError(reasonFrom(res) || "絵を出せませんでした。理由を受け取れませんでした。");
+        splash(slot, reasonFrom(res) || "絵を出せませんでした。理由を受け取れませんでした。");
         window.dispatchEvent(new CustomEvent("attr-usage"));
         return;
       }
       if (!res.ok) {
-        setError(reasonFrom(res) || "絵を出せませんでした。もう一度どうぞ。");
+        splash(slot, reasonFrom(res) || "絵を出せませんでした。もう一度どうぞ。");
         if (res.prompt) setPrompt(res.prompt);
         window.dispatchEvent(new CustomEvent("attr-usage"));
       } else {
@@ -1111,7 +1149,7 @@ function Portrait() {
         window.dispatchEvent(new CustomEvent("attr-usage"));
       }
     } catch (e) {
-      setError(failMessage(e, "絵を出せませんでした。もう一度どうぞ。"));
+      splash(slot, failMessage(e, "絵を出せませんでした。もう一度どうぞ。"));
       window.dispatchEvent(new CustomEvent("attr-usage"));
     } finally {
       setBusy(false);
@@ -1123,8 +1161,7 @@ function Portrait() {
     const names = drawn?.cards.map((card) => card.name) ?? [];
     const text = postText(names, drawnBrief ?? "");
     setCaption(text);
-    setError(null);
-    setHint(null);
+    clearSplash();
     setSharing(true);
     try {
       const file = await loadJpeg(url);
@@ -1132,12 +1169,13 @@ function Portrait() {
         const shared = await shareNow(file, text);
         if (shared) return;
       }
-      if (!openPostWindow(file, text)) setError("このブラウザでは画像を添付できません。表示中の絵はそのままです。");
-      else setHint("開いた画面で「JPEGをXに添付」を押してください。共有シートでXを選ぶと添付されます。");
+      if (!openPostWindow(file, text)) splash("postImage", "このブラウザでは画像を添付できません。表示中の絵はそのままです。");
+      else splashHint("postImage", "開いた画面で「JPEGをXに添付」を押してください。共有シートでXを選ぶと添付されます。");
     } catch (e) {
       const failed =
         e instanceof Error && (e.message === "jpeg" || e.message === "missing" || e.message === "fetch");
-      setError(
+      splash(
+        "postImage",
         failed
           ? "X用のJPEGを作れませんでした。表示中の絵はそのままです。もう一度押すと作り直せます。"
           : "Xに渡せませんでした。表示中の絵はそのままです。もう一度押すと作り直せます。",
@@ -1153,11 +1191,6 @@ function Portrait() {
   return (
     <section className="portrait" aria-label="キャラのイラスト">
       <div className="label">この6枚のキャラ</div>
-      {error ? (
-        <p className="portraitErr" role="alert">
-          {error}
-        </p>
-      ) : null}
       {kept < 6 ? (
         <p className="portraitNote">6枚キープで描けます。</p>
       ) : (
@@ -1181,6 +1214,7 @@ function Portrait() {
         <button className="draw" type="button" disabled={busy} onClick={() => void writeBrief()}>
           {busy && job === "brief" ? "文章にしています…" : brief ? "文章を作り直す" : "キーワードから文章にする"}
         </button>
+        {near("brief")}
         {brief ? (
           <>
             <p className="stageText">{brief}</p>
@@ -1192,6 +1226,7 @@ function Portrait() {
               <button className="ghost" type="button" disabled={busy} onClick={postWriting}>
                 Xに文章を投稿
               </button>
+              {near("postText")}
             </div>
           </>
         ) : null}
@@ -1200,6 +1235,7 @@ function Portrait() {
             <button className="draw" type="button" disabled={busy} onClick={() => void writeScene()}>
               {busy && job === "scene" ? "状況を考えています…" : scene ? "状況を作り直す" : "状況を考える"}
             </button>
+            {near("scene")}
             {scene ? <p className="stageText scene">{scene}</p> : null}
           </>
         ) : null}
@@ -1208,6 +1244,7 @@ function Portrait() {
             <button className="draw" type="button" disabled={busy} onClick={() => void writeBodyPose()}>
               {busy && job === "pose" ? "ポーズを考えています…" : pose ? "ポーズを作り直す" : "ポーズを考える"}
             </button>
+            {near("pose")}
             {pose ? <p className="stageText scene">{pose}</p> : null}
           </>
         ) : null}
@@ -1268,9 +1305,9 @@ function Portrait() {
             <button className="draw" type="button" disabled={busy} onClick={() => void generate("")}>
               {busy && job === "draw" ? "描いています…" : "この内容で描く"}
             </button>
+            {near("draw")}
           </>
         ) : null}
-        {hint ? <p className="portraitNote">{hint}</p> : null}
         {url ? <img src={url} alt="引いた属性から描いたキャラ" /> : null}
         {prompt ? (
           <details className="negBox">
@@ -1283,12 +1320,15 @@ function Portrait() {
             <button className="ghost" type="button" disabled={busy} onClick={() => void generate("same")}>
               {busy && job === "same" ? "同じ方向で描き直しています…" : "同じ方向で描き直す"}
             </button>
+            {near("same")}
             <button className="ghost" type="button" disabled={busy} onClick={() => void generate("motifs")}>
               {busy && job === "motifs" ? "付け足しを別の物にしています…" : "付け足しを変える"}
             </button>
+            {near("motifs")}
             <button className="ghost" type="button" disabled={busy} onClick={() => void generate("shift")}>
               {busy && job === "shift" ? "絵を見て方向を変えています…" : "方向を変えて描く"}
             </button>
+            {near("shift")}
           </div>
         ) : null}
         {url && caption ? (
@@ -1296,6 +1336,7 @@ function Portrait() {
             <button className="ghost" type="button" disabled={sharing} onClick={onShare}>
               {sharing ? "X用のJPEGを作っています…" : "Xにまとめて投稿"}
             </button>
+            {near("postImage")}
           </div>
         ) : null}
       </SignInGate>

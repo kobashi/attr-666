@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { DEFAULT_NEGATIVE } from "@/lib/portrait-negative";
 import { BARE_LORI, rejectPortraitText } from "@/lib/portrait-guard";
-import { drawBrief, isTraitCat, pictureLine, stripPictureNotes, writerLine } from "@/lib/portrait-gloss";
+import { drawBrief, isTraitCat, pictureLine, pictureNotes, stripPictureNotes, writerLine } from "@/lib/portrait-gloss";
 import { fallbackPose, poseSpecified } from "@/lib/portrait-pose";
 import { addPortraitUse } from "@/lib/usage.functions";
 
@@ -389,17 +389,22 @@ function keepBrief(raw: string, cards: CardIn[]) {
   return text;
 }
 
+const READING_RULE =
+  "属性の語は、補足があるならその補足の意味だけを使え。補足が無くても、カテゴリが示す種類のまま読め。名前を漢字や部分語に分解して、別の物、道具、食べ物、紙、枠に変えるな。";
+
 function cardLines(cards: CardIn[]) {
   return cards
     .map((card, index) => {
+      const note = pictureNotes([card])[0]?.note ?? "";
       const kind = AS_ITEM.has(card.cat)
         ? "この人の記号になる品。身につける、手にする、そばに置く、のどれでもよい。手で扱わせる必要はない"
         : AS_PROP.has(card.cat)
           ? "まずこの人の属性として読め。人に描きにくいときだけ、すぐ後ろの背景で代用してよい。別の主役にするな"
           : isTraitCat(card.cat)
             ? "この人の気質や口調。続柄、職業、年齢、種族、衣装、道具、相方にはしない"
-            : "この人の属性。体、気質、関係で見せる。困難なときだけ持ち物か背景で代用してよい";
-      return `${index + 1}. ${card.name}（${card.cat}）。${kind}`;
+            : "この人の属性。体、気質、関係、見た目で見せる。語の一部を別の物にするな";
+      const gloss = note ? `補足の意味: ${note}` : "補足はない。カテゴリの種類のまま読め";
+      return `${index + 1}. ${card.name}（${card.cat}）。${gloss}。${kind}`;
     })
     .join("\n");
 }
@@ -513,6 +518,7 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
 function sceneRequest(lines: string, brief: string, sense: string) {
   return [
     "イラストの背景と、その場の状況を書け。フレーバーが捨てた姿、服、持ち物、場所、種族は、ここで落とすな。",
+    READING_RULE,
     "フレーバーがすでに掘った心情は、繰り返すな。言い換えもするな。残った属性を、場と物として見せろ。",
     "フレーバーの文を繰り返すな。同じ比喩の言い換えもするな。フレーバーが触れなかった側面を書け。",
     "3文。キャラのすぐ周りにある場所、光か時間、手の届く物を書け。心情の説明は足すな。",
@@ -555,7 +561,8 @@ async function sceneNote(apiKey: string, cards: CardIn[], brief: string) {
 function sceneReviewRequest(lines: string, brief: string, scene: string, sense: string) {
   return [
     "状況の下書きを読み返せ。",
-    "6つの属性のうち、この状況に意味が現れていないものだけを拾え。",
+    READING_RULE,
+    "6つの属性のうち、この状況に意味が現れていないものだけを拾え。拾うときも補足の意味で拾え。",
     "物、服、体、場所は、身につける、そばに置く、すぐ後ろの背景に出す、のどれでもよい。手で扱わせる必要はない。",
     "気質や口調は小物に変えるな。空気に滲ませるか、拾わずに残せ。",
     "すでに扱われている属性は、言い換えて増やすな。フレーバーの心情を繰り返すな。",
@@ -640,6 +647,7 @@ export const writeSceneNote = createServerFn({ method: "POST" })
 function poseRequest(lines: string, brief: string, scene: string, previous: string, sense: string) {
   return [
     "キャラの全身のポーズを一文で書け。",
+    READING_RULE,
     "フレーバーの暗喩に合わせすぎて、服、体、持ち物、種族の特徴を隠すな。見える属性は、このポーズでも残る体勢にしろ。",
     "見た目の語があるなら、その身体や持ち物に合う姿勢を選べ。持ち物は、身につける、手にする、そばに置く、のどれでもよい。手で持たせる必要はない。持つなら、その手が届き、指が握れる体勢にしろ。手と足は破綻させるな。靴は脱げていてよい。腕や足を増やすな。寝転がる、転ぶ、こける、跳ぶ、走る、もたれる、かがむ、よろける、も立ちや腰かけと同じ候補だ。",
     "性格、感情、関係、口調など、見た目に出ない語だけのときは、無関係な走りやジャンプを足すな。気持ちが体に出る姿勢を一つ。視線をそらす、肩をすくめる、腕を組む、身を引く、前のめりになる、壁に寄りかかる、膝を抱える、手を伸ばしかける、力を抜く、のいずれかで見せろ。",
@@ -676,7 +684,8 @@ async function poseLine(apiKey: string, cards: CardIn[], brief: string, scene: s
 function poseReviewRequest(lines: string, brief: string, scene: string, pose: string, sense: string) {
   return [
     "ポーズの下書きを読み返せ。",
-    "6つの属性のうち、フレーバーにも状況にも意味が現れていないものだけを、このポーズで拾え。",
+    READING_RULE,
+    "6つの属性のうち、フレーバーにも状況にも意味が現れていないものだけを、このポーズで拾え。拾うときも補足の意味で拾え。",
     "両方に既にある属性のために、ポーズを作り直すな。",
     "気質や関係は、体の向き、重心、視線、力の入れ方で見せろ。",
     "物は、身につける、手にする、そばに置く、のどれでもよい。手で持たせる必要はない。",
@@ -1180,6 +1189,7 @@ function promptFor(
       : "");
   return [
     "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. Food, weapons, accessories, flowers, scent, and marks may be worn, held, or set beside them. A hand does not have to hold them. Do not break the hands or the feet. Shoes may be off. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
+    "Read each keyword by the Japanese note in this prompt, and by its category. Do not split a word into a literal object.",
     `必ず残す意味。字義の別人や物にすり替えるな: ${drawBrief(cards)}`,
     faceLine(cards),
     "Composition stays on the character. The background is only the place directly behind them. No scenic vista, no crowd, no establishing shot, and no tiny distant figure.",
@@ -1234,11 +1244,14 @@ function sanitizeMotifs(raw: string) {
 
 async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[], swap: boolean) {
   const keywords = cards.map((card) => `${card.cat}: ${card.name}`).join(", ");
+  const meaning = drawBrief(cards);
   const ask = swap
     ? [
         "Look at this character illustration.",
         `These keywords must stay visible: ${keywords}.`,
+        `Read each keyword by this meaning, not by a literal object in the spelling: ${meaning}.`,
         "List objects the picture added that those keywords do not require.",
+        "Do not list a correct reading of a keyword, and do not list an object made by splitting a keyword into a literal thing.",
         "Include accessories, patterns, ornaments, small props, and weapons.",
         "Do not list a weapon, prop, costume, or body part that a keyword names.",
         "Do not list hair, face, species, or expression.",
@@ -1247,7 +1260,9 @@ async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[], sw
     : [
         "Look at this character illustration.",
         `It was supposed to express only these keywords: ${keywords}.`,
+        `Read each keyword by this meaning, not by a literal object in the spelling: ${meaning}.`,
         "List visual features that are in the picture but are not required by those keywords.",
+        "Do not list a correct reading of a keyword, and do not list an object made by splitting a keyword into a literal thing.",
         "Do not list hair, species, job, expression, or props that the keywords ask for.",
         "Reply with at most 12 short English noun phrases, comma-separated, and nothing else.",
       ];
