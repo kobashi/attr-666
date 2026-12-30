@@ -203,17 +203,20 @@ function fallbackBrief() {
   return "言葉にしない熱が、仕草の手前で揺れている。";
 }
 
-type FlavorForm = "prose" | "hokku" | "tanka" | "sonnet";
+type FlavorForm = "prose" | "hokku" | "tanka" | "sonnet" | "zekku";
 
 function pickFlavorForm(): FlavorForm {
-  const forms: FlavorForm[] = ["prose", "hokku", "tanka", "sonnet"];
+  const forms: FlavorForm[] = ["prose", "hokku", "tanka", "sonnet", "zekku"];
   return forms[Math.floor(Math.random() * forms.length)] ?? "prose";
 }
 
 function briefRequest(lines: string, sense: string, outside: boolean, form: FlavorForm) {
-  const view = outside
-    ? "語りは第三者。心の独白や一人称の日記にはしない。台詞を入れるなら、その場の誰かが一言いったせりふ。"
-    : "語りは本人。口にしない気持ちを言い切るか、本人の短い台詞にする。日記や説明にはしない。";
+  const view =
+    form === "zekku"
+      ? "語りは詩の中に溶かせ。一人称も台詞も書き下しも書くな。"
+      : outside
+        ? "語りは第三者。心の独白や一人称の日記にはしない。台詞を入れるなら、その場の誰かが一言いったせりふ。"
+        : "語りは本人。口にしない気持ちを言い切るか、本人の短い台詞にする。日記や説明にはしない。";
   const shape =
     form === "prose"
       ? "形式は散文。一文から三文。三文を超えるな。全体で百八十字まで。改行で詩にするな。説明、情景の書き起こし、気持ちの言い換えは足すな。最後の文で印象を置け。台詞はかぎ括弧で二つまで。"
@@ -221,7 +224,9 @@ function briefRequest(lines: string, sense: string, outside: boolean, form: Flav
         ? "形式は俳句。五・七・五。三行だけを、行ごとに改行して返せ。題、季語の注、解説、作者名は書くな。季語が属性に無ければ足すな。結びの行で印象を切れ。"
         : form === "tanka"
           ? "形式は短歌。五・七・五・七・七。五行だけを、行ごとに改行して返せ。題も解説も書くな。結句で印象を置け。"
-          : "形式はソネット。十四行。各行は短く、行ごとに改行して返せ。題、行番号、解説は書くな。前半で像を置き、最後の二行で印象をひっくり返せ。韻は踏めなくてもよい。説明文にするな。";
+          : form === "zekku"
+            ? "形式は五言絶句。四行、各行は漢字五字だけ。行ごとに改行して返せ。句読点、かな、書き下し、題、解説は書くな。韻は踏めれば踏む。最後の行で印象を切れ。属性の漢字を一句ずつ割り当てるな。"
+            : "形式はソネット。十四行。各行は短く、行ごとに改行して返せ。題、行番号、解説は書くな。前半で像を置き、最後の二行で印象をひっくり返せ。韻は踏めなくてもよい。説明文にするな。";
   return [
     "6つの属性から、一読で残るフレーバーテキストを書け。",
     "インパクトを優先しろ。綺麗なだけの文、説明、要約、属性の言い換えは書くな。",
@@ -324,7 +329,7 @@ function cleanFlavor(value: string, max: number) {
 
 function keepFlavor(raw: string) {
   const stripped = stripUnsafeBrief(stripBriefChrome(cleanFlavor(raw, 700))).replace(
-    /^\s*(俳句|短歌|ソネット|散文)\s*[:：]?\s*/u,
+    /^\s*(俳句|短歌|ソネット|散文|五言絶句|絶句)\s*[:：]?\s*/u,
     "",
   );
   const text = stripped.trim();
@@ -339,10 +344,21 @@ function flavorLines(text: string) {
     .filter(Boolean);
 }
 
+function fiveKanji(line: string) {
+  const body = line.replace(/[^\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g, "");
+  return body.length === 5;
+}
+
+function normalizeZekku(text: string) {
+  return flavorLines(text)
+    .map((line) => line.replace(/[^\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g, ""))
+    .join("\n");
+}
+
 function tightFlavor(text: string, form: FlavorForm) {
   const lines = flavorLines(text);
   const flat = text.replace(/\s+/g, "");
-  if (lines.some((line) => /^(俳句|短歌|ソネット|題|解説)/.test(line))) return false;
+  if (lines.some((line) => /^(俳句|短歌|ソネット|五言絶句|絶句|題|解説)/.test(line))) return false;
   if (form === "prose") {
     if (lines.length > 3 || flat.length < 16 || flat.length > 180) return false;
     const quotes = flat.match(/「[^」]{0,80}」/g) ?? [];
@@ -353,6 +369,7 @@ function tightFlavor(text: string, form: FlavorForm) {
   }
   if (form === "hokku") return lines.length === 3 && lines.every((line) => line.length <= 18) && flat.length <= 42;
   if (form === "tanka") return lines.length === 5 && lines.every((line) => line.length <= 20) && flat.length <= 70;
+  if (form === "zekku") return lines.length === 4 && lines.every(fiveKanji);
   return lines.length === 14 && lines.every((line) => line.length <= 28) && flat.length >= 40 && flat.length <= 320;
 }
 
@@ -370,7 +387,7 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
       const next = keepFlavor(stripPictureNotes(raw));
       if (!next) continue;
       if (!closest || next.length < closest.length) closest = next;
-      if (tightFlavor(next, form)) return next;
+      if (tightFlavor(next, form)) return form === "zekku" ? normalizeZekku(next) : next;
     } catch {
       continue;
     }
