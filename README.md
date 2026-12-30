@@ -4,7 +4,7 @@
 
 動いているもの: [属性666](https://dove-solar-pepper-kind.grok.me/)
 
-この開発を講義の単元として扱う教材は [docs/vibe-coding.md](docs/vibe-coding.md) です。予習、授業中の作業、復習と成果物、評価、Muse から Grok Build への引き継ぎ、題材を入れ替える枠まで書いてあります。
+この開発を講義の単元として扱う教材は [docs/vibe-coding.md](docs/vibe-coding.md) です。予習、授業中の作業、復習と成果物、評価、Muse から Grok Build への引き継ぎ、題材を入れ替える枠まで書いてあります。後半のテコ入れが、システムの知識から語彙のドメイン知識へ寄っていった過程は、同じ文書の「テコ入れはドメインの知識に寄る」に例があります。
 
 ## 必要な環境変数
 
