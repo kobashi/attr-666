@@ -1297,13 +1297,17 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
     lines.push(`Gaze, unless a pose already sets it: ${roll(OPEN_GAZES)}. Not a bowed head or eyes on the floor.`);
     lines.push(faceCast(cards, hint));
   }
-  if (!aboutCostume(cards) && !holdDirection) lines.push(clothLine(cards, detail));
-  else if (!holdDirection && detail !== "plain" && oddFashion(cards)) lines.push(oddClothLine());
+  let clothExtra = "";
+  if (!aboutCostume(cards) && !holdDirection) {
+    const cloth = clothLine(cards, detail);
+    lines.push(cloth.text);
+    clothExtra = cloth.extra;
+  } else if (!holdDirection && detail !== "plain" && oddFashion(cards)) lines.push(oddClothLine());
   else if (!holdDirection && detail !== "plain" && eccentricNamed(cards)) {
     lines.push("The keyword already names a fashion. Keep that look eccentric and specific. Do not collapse it into a plain T-shirt or a normal neat outfit.");
   }
   if (!style && !holdDirection) lines.push(`Medium: ${roll(bright ? BRIGHT_RENDERS : OPEN_RENDERS)}.`);
-  return lines.join("\n");
+  return { text: lines.join("\n"), extra: clothExtra };
 }
 
 function moodFor(mode: Mode, bright: boolean) {
@@ -1490,25 +1494,63 @@ const BARE_CLOTH = "Solid cloth, no print and no pattern. No added hat, tie, glo
 
 function clothLine(cards: CardIn[], detail: string) {
   const tone = detail === "plain" ? "plain" : clothTone(cards);
-  if (tone === "odd") return oddClothLine();
+  if (tone === "odd") return { text: oddClothLine(), extra: "" };
   const bare = tone === "plain" || (tone === "open" && Math.random() < 0.34);
-  if (bare) return `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. ${BARE_CLOTH}`;
-  if (tone === "open" && Math.random() < 0.18) return oddClothLine();
+  if (bare) return { text: `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. ${BARE_CLOTH}`, extra: "" };
+  if (tone === "open" && Math.random() < 0.18) return { text: oddClothLine(), extra: "" };
   const patterns = tone === "ornate" ? CLOTH_PATTERNS.filter((item) => item !== "a solid color") : CLOTH_PATTERNS;
   const wear = tone === "ornate" ? CLOTH_WEAR.filter((item) => item !== "nothing extra") : CLOTH_WEAR;
-  return `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. Cloth design, on the clothes and not as a separate object: ${roll(patterns)}. At most one added wearable: ${roll(wear)}.`;
+  const extra = roll(wear);
+  return {
+    text: `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. Cloth design, on the clothes and not as a separate object: ${roll(patterns)}. At most one added wearable: ${extra}.`,
+    extra,
+  };
 }
 
-function fillerLine(steer: boolean, cards: CardIn[], detail: string) {
-  if (!steer) return "";
+function fillerPlan(steer: boolean, cards: CardIn[], detail: string) {
+  if (!steer) return { line: "", chosen: "" };
   const tone = detail === "plain" ? "plain" : clothTone(cards);
   if (tone === "odd" || (detail !== "plain" && eccentricNamed(cards))) {
-    return "Keep the eccentric fashion the keyword names. Do not add a second ornament family.";
+    return { line: "Keep the eccentric fashion the keyword names. Do not add a second ornament family.", chosen: "" };
   }
   if (tone === "plain" || (tone === "open" && Math.random() < 0.4)) {
-    return "The clothes are already named. Do not add a print, a hat, jewelry, a chain, a flower, embroidery, or a bottle that no keyword names.";
+    return {
+      line: "The clothes are already named. Do not add a print, a hat, jewelry, a chain, a flower, embroidery, or a bottle that no keyword names.",
+      chosen: "",
+    };
   }
-  return `The clothes are already named. If you add an ornament that no keyword names, use only this family and no second family: ${roll(FILLER_DIRECTIONS)}.`;
+  const chosen = roll(FILLER_DIRECTIONS);
+  return {
+    line: `The clothes are already named. If you add an ornament that no keyword names, use only this family and no second family: ${chosen}.`,
+    chosen,
+  };
+}
+
+function asksFlower(cards: CardIn[]) {
+  return cards.some(
+    (card) => card.cat !== "関係" && /薔薇|百合|桜|椿|花束|ブーケ|彼岸花|曼珠沙華|鈴蘭|トリカブト|花柄|押し花|造花|生花|花びら|コサージュ|夜咲き|黒い花/.test(card.name),
+  );
+}
+
+function asksChain(cards: CardIn[]) {
+  return cards.some((card) => /チェーン|鎖(?!骨)/.test(card.name));
+}
+
+function asksGold(cards: CardIn[]) {
+  return cards.some((card) => /金縁|金刺繍|ゴールド|金箔|刺繍|縁取り/.test(card.name));
+}
+
+function asksVial(cards: CardIn[]) {
+  return cards.some((card) => /小瓶|薬瓶|香水|ポーション|試験管|硝子瓶|ガラス瓶/.test(card.name));
+}
+
+function ornamentBan(cards: CardIn[], chosen: string) {
+  const bits: string[] = [];
+  if (!asksFlower(cards) && !/flower|floral/.test(chosen)) bits.push("rose, flower, floral print, petals, bouquet");
+  if (!asksChain(cards) && !/\bchain\b/.test(chosen)) bits.push("chain, chain necklace, aiguillette, chained accessory");
+  if (!asksGold(cards) && !/gold|embroider/.test(chosen)) bits.push("gold trim, gold embroidery, gold braid");
+  if (!asksVial(cards) && !/glass bottle|vial/.test(chosen)) bits.push("glass vial, potion bottle, small glass bottle");
+  return bits.join(", ");
 }
 
 function limbNegative(cards: CardIn[], negative: string) {
@@ -1539,13 +1581,17 @@ function promptFor(
     ? "Do not crop at the waist. Include the legs, feet, seat, or tail the text needs."
     : "";
   const taste = style ? `Rendering taste, without erasing a trait: ${styleHint(style)}` : "";
+  const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail);
+  const filler = fillerPlan(steerOrnament && aboutCostume(cards), cards, detail);
+  const ban = ornamentBan(cards, `${gaps.extra}\n${filler.chosen}`);
+  const banLine = ban ? `Do not draw these. No keyword asked for them: ${ban}.` : "";
   const redirect =
     redrawNote ||
     (shift
-      ? "Redirect from the previous picture. Keep the same character text, situation, and pose idea, and keep the character large. Change the silhouette, palette, cloth, and light. Unrequested ornaments are the part that changes. Replace them. Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand."
+      ? `Redirect from the previous picture. Keep the same character text, situation, and pose idea, and keep the character large. Change the silhouette, palette, cloth, and light. ${ban ? `Remove any of these if the previous picture added them: ${ban}.` : "Unrequested ornaments are the part that changes. Replace them."} Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand.`
       : "");
   return [
-    "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. A keyword that is food, a weapon, an accessory, a flower, a scent, or a mark may be worn, held, or set beside them. A hand does not have to hold them. Do not break the hands or the feet. Shoes may be off. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
+    "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. A keyword that is an object may be worn, held, or set beside them. A hand does not have to hold them. Do not break the hands or the feet. Shoes may be off. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
     "Read each keyword by the Japanese note in this prompt, and by its category. Do not split a word into a literal object.",
     `必ず残す意味。字義の別人や物にすり替えるな: ${drawBrief(cards)}`,
     faceLine(cards),
@@ -1557,7 +1603,7 @@ function promptFor(
     `状況。場所と、心情が場に出た空気に使え。独白や文字にはするな。背景は脇役: ${scene}`,
     frame,
     "Where those texts are silent, add only this:",
-    gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail),
+    gaps.text,
     moodFor(mode, bright),
     detailLine(detail),
     taste,
@@ -1566,9 +1612,10 @@ function promptFor(
     limbLine(cards),
     gripLine(cards),
     footLine(cards),
-    fillerLine(steerOrnament && aboutCostume(cards), cards, detail),
+    filler.line,
+    banLine,
     "Negative prompt:",
-    [LOCKED_NEGATIVE, limbNegative(cards, negative)].filter(Boolean).join(", "),
+    [LOCKED_NEGATIVE, limbNegative(cards, negative), ban].filter(Boolean).join(", "),
   ]
     .filter(Boolean)
     .join("\n");
