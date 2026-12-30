@@ -215,7 +215,7 @@ type FlavorForm =
   | "catch";
 type ProsePattern = "question" | "break" | "rhetoric" | "omit" | "order" | "line";
 
-function pickFlavorForm(): FlavorForm {
+function rollFlavorForm(): FlavorForm {
   if (Math.random() < 0.48) return "prose";
   const five = Math.random() < 0.5 ? "hokku" : "senryu";
   const forms: FlavorForm[] = [
@@ -232,6 +232,15 @@ function pickFlavorForm(): FlavorForm {
     five,
   ];
   return forms[Math.floor(Math.random() * forms.length)] ?? "prose";
+}
+
+function pickFlavorForm(avoid?: FlavorForm): FlavorForm {
+  if (!avoid) return rollFlavorForm();
+  for (let i = 0; i < 8; i += 1) {
+    const next = rollFlavorForm();
+    if (next !== avoid) return next;
+  }
+  return avoid === "prose" ? "hokku" : "prose";
 }
 
 function shortForm(form: FlavorForm) {
@@ -264,7 +273,7 @@ function jpCount(count: number) {
   return ["零", "一", "二", "三", "四", "五", "六"][count] ?? String(count);
 }
 
-function assignProse(cards: CardIn[]) {
+function assignProse(cards: CardIn[], pattern?: ProsePattern) {
   const splits: [number, number][] = [
     [1, 1],
     [1, 1],
@@ -283,7 +292,7 @@ function assignProse(cards: CardIn[]) {
   const order = [...cards].sort(() => Math.random() - 0.5);
   const line = (card: CardIn) => `${card.name}（${card.cat}）`;
   return {
-    pattern: pickProsePattern(),
+    pattern: pattern ?? pickProsePattern(),
     directN,
     metaphorN,
     direct: order.slice(0, directN).map(line).join("、"),
@@ -601,12 +610,19 @@ function tightFlavor(text: string, form: FlavorForm) {
   return lines.length === 14 && lines.every((line) => line.length <= 28) && flat.length >= 40 && flat.length <= 320;
 }
 
-async function characterBrief(apiKey: string, cards: CardIn[]) {
+async function characterBrief(
+  apiKey: string,
+  cards: CardIn[],
+  redo: "" | "same" | "shift" = "",
+  heldForm: FlavorForm | "" = "",
+  heldPattern: ProsePattern | "" = "",
+) {
   const lines = cardLines(cards);
   const sense = writerLine(cards);
   const outside = Math.random() < 0.5;
-  let active: FlavorForm = pickFlavorForm();
-  let prose = active === "prose" ? assignProse(cards) : null;
+  let active: FlavorForm =
+    redo === "same" && heldForm ? heldForm : redo === "shift" ? pickFlavorForm(heldForm || undefined) : pickFlavorForm();
+  let prose = active === "prose" ? assignProse(cards, redo === "same" && heldPattern ? heldPattern : undefined) : null;
   const hintFor = (form: FlavorForm) =>
     shortForm(form)
       ? `この型に使ってよい属性。一つ、または両方。ほかは絵で、その人の属性として扱え。人に描きにくければ持ち物か背景で代用してよい: ${[...cards]
@@ -621,7 +637,7 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
   const deadline = Date.now() + 80_000;
   for (const temperature of [0.7, 0.45, 0.5, 0.3]) {
     if (Date.now() >= deadline) break;
-    if (active !== "prose" && triesOnForm >= 2) {
+    if (redo !== "same" && active !== "prose" && triesOnForm >= 2) {
       active = "prose";
       prose = assignProse(cards);
       formHint = lines;
@@ -635,15 +651,25 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
       const shaped = active === "zekku" ? next : normalizeFlavor(next, active);
       if (!shaped) continue;
       if (!closest || shaped.length < closest.length) closest = shaped;
-      if (tightFlavor(shaped, active)) return active === "zekku" ? normalizeZekku(shaped) : shaped;
+      if (tightFlavor(shaped, active)) {
+        return {
+          text: active === "zekku" ? normalizeZekku(shaped) : shaped,
+          form: active,
+          pattern: active === "prose" ? (prose?.pattern ?? "") : "",
+        };
+      }
     } catch {
       continue;
     }
   }
-  return closest || fallbackBrief();
+  return {
+    text: closest || fallbackBrief(),
+    form: redo === "same" && heldForm ? heldForm : active,
+    pattern: active === "prose" ? (prose?.pattern ?? heldPattern) : "",
+  };
 }
 
-function sceneRequest(lines: string, brief: string, sense: string) {
+function sceneRequest(lines: string, brief: string, sense: string, previous = "", redo: "" | "same" | "shift" = "") {
   return [
     "イラストの背景と、その場の状況を書け。フレーバーが捨てた姿、服、持ち物、場所、種族は、ここで落とすな。",
     READING_RULE,
@@ -656,6 +682,11 @@ function sceneRequest(lines: string, brief: string, sense: string) {
     "新しい職業、新しい種類の服、新しい顔、新しい種族、新しい運命は足すな。",
     "全身のポーズは書くな。立っている、座っている、寝ている、とは書かない。",
     "前置きと見出しは書くな。注釈や括弧の補足は本文に書くな。",
+    redo === "same" && previous
+      ? `前回と同じ場、同じ時間帯、同じ空気を保て。物の置き方と文だけを変えろ。場所は移すな。前回: ${previous}`
+      : redo === "shift" && previous
+        ? `前回とは別の場にしろ。時間帯か光か、すぐ周りの物を変えろ。引きの風景や展望にはするな。前回の文は繰り返すな。前回: ${previous}`
+        : "",
     sense,
     `フレーバー。繰り返すな。暗喩は解説するな。文章に無い見た目、物、場所だけを補え: ${brief}`,
     lines,
@@ -670,15 +701,15 @@ function fallbackScene(cards: CardIn[]) {
   return `場所は${pickFitted(PLACES, hint)}。各属性の見える要素はキャラの周りに残す。背景は控えめで、引きの風景にはしない。`;
 }
 
-async function sceneNote(apiKey: string, cards: CardIn[], brief: string) {
+async function sceneNote(apiKey: string, cards: CardIn[], brief: string, previous = "", redo: "" | "same" | "shift" = "") {
   const lines = cardLines(cards);
   const deadline = Date.now() + 40_000;
   for (const temperature of [0.5, 0.2]) {
     if (Date.now() >= deadline) break;
     try {
-      const raw = await askBrief(apiKey, sceneRequest(lines, brief, writerLine(cards)), temperature);
+      const raw = await askBrief(apiKey, sceneRequest(lines, brief, writerLine(cards), previous, redo), temperature);
       const next = keepBrief(stripPictureNotes(raw), cards);
-      if (next) return reviewScene(apiKey, cards, brief, next);
+      if (next) return reviewScene(apiKey, cards, brief, next, redo);
     } catch {
       continue;
     }
@@ -686,7 +717,7 @@ async function sceneNote(apiKey: string, cards: CardIn[], brief: string) {
   return fallbackScene(cards);
 }
 
-function sceneReviewRequest(lines: string, brief: string, scene: string, sense: string) {
+function sceneReviewRequest(lines: string, brief: string, scene: string, sense: string, redo: "" | "same" | "shift" = "") {
   return [
     "状況の下書きを読み返せ。",
     READING_RULE,
@@ -694,6 +725,11 @@ function sceneReviewRequest(lines: string, brief: string, scene: string, sense: 
     "物、服、体、場所は、身につける、そばに置く、すぐ後ろの背景に出す、のどれでもよい。手で扱わせる必要はない。",
     "気質や口調は小物に変えるな。空気に滲ませるか、拾わずに残せ。",
     "すでに扱われている属性は、言い換えて増やすな。フレーバーの心情を繰り返すな。",
+    redo === "same"
+      ? "下書きの場と時間帯は保て。別の場所へ移すな。"
+      : redo === "shift"
+        ? "下書きの新しい場を保て。前の場へ戻すな。"
+        : "",
     "手と足の形は崩すな。靴は脱げていてよい。全身のポーズは書くな。立っている、座っている、寝ている、とは書かない。",
     "3文のまま。漏れがなければ下書きをそのまま返せ。前置きと注釈は書くな。",
     sense,
@@ -706,9 +742,9 @@ function sceneReviewRequest(lines: string, brief: string, scene: string, sense: 
     .join("\n");
 }
 
-async function reviewScene(apiKey: string, cards: CardIn[], brief: string, scene: string) {
+async function reviewScene(apiKey: string, cards: CardIn[], brief: string, scene: string, redo: "" | "same" | "shift" = "") {
   try {
-    const raw = await askBrief(apiKey, sceneReviewRequest(cardLines(cards), brief, scene, writerLine(cards)), 0.2);
+    const raw = await askBrief(apiKey, sceneReviewRequest(cardLines(cards), brief, scene, writerLine(cards), redo), 0.2);
     return keepBrief(stripPictureNotes(raw), cards) || scene;
   } catch {
     return scene;
@@ -742,25 +778,54 @@ function blockedName(cards: CardIn[]) {
   return cards.map((card) => rejectPortraitText("name", card.name)).find(Boolean) ?? null;
 }
 
+const FLAVOR_FORMS = [
+  "prose",
+  "hokku",
+  "senryu",
+  "tanka",
+  "sonnet",
+  "zekku",
+  "goose",
+  "rap",
+  "riddle",
+  "dodoitsu",
+  "chant",
+  "graffiti",
+  "catch",
+] as const;
+const PROSE_PATTERNS = ["question", "break", "rhetoric", "omit", "order", "line"] as const;
+
+function flavorRedo(input: { redo?: string; form?: string; pattern?: string }) {
+  const redo: "" | "same" | "shift" = input?.redo === "same" || input?.redo === "shift" ? input.redo : "";
+  const form = (FLAVOR_FORMS as readonly string[]).includes(input?.form ?? "") ? (input.form as FlavorForm) : "";
+  const pattern = (PROSE_PATTERNS as readonly string[]).includes(input?.pattern ?? "") ? (input.pattern as ProsePattern) : "";
+  return { redo, form: redo ? form : "", pattern: redo === "same" ? pattern : "" } as const;
+}
+
 export const writeCharacterText = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { cards?: CardIn[] }) => ({ cards: sixCards(input) }))
+  .validator((input: { cards?: CardIn[]; redo?: string; form?: string; pattern?: string }) => ({
+    cards: sixCards(input),
+    ...flavorRedo(input),
+  }))
   .handler(async ({ data, context }) => {
     const blocked = blockedName(data.cards);
     if (blocked) return { ok: false as const, error: blocked };
     if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
-    const brief = await characterBrief(apiKey, data.cards);
-    return { ok: true as const, brief };
+    const made = await characterBrief(apiKey, data.cards, data.redo, data.form, data.pattern);
+    return { ok: true as const, brief: made.text, form: made.form, pattern: made.pattern };
   });
 
 export const writeSceneNote = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { cards?: CardIn[]; brief?: string }) => {
+  .validator((input: { cards?: CardIn[]; brief?: string; previous?: string; redo?: string }) => {
     const brief = clean(String(input?.brief ?? ""), 900);
     if (!brief) throw new Error("先に文章を作ってください");
-    return { cards: sixCards(input), brief };
+    const redo: "" | "same" | "shift" = input?.redo === "same" || input?.redo === "shift" ? input.redo : "";
+    const previous = redo ? clean(String(input?.previous ?? ""), 700) : "";
+    return { cards: sixCards(input), brief, previous, redo };
   })
   .handler(async ({ data, context }) => {
     const blocked = blockedName(data.cards) || rejectPortraitText("style", data.brief);
@@ -768,7 +833,7 @@ export const writeSceneNote = createServerFn({ method: "POST" })
     if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
-    const scene = await sceneNote(apiKey, data.cards, data.brief);
+    const scene = await sceneNote(apiKey, data.cards, data.brief, data.previous, data.redo);
     return { ok: true as const, scene };
   });
 
@@ -1533,7 +1598,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
         redrawNote = "Redraw in the same direction. Keep the character, palette, costume, light, and the pose idea. Repair a broken hand, a broken limb, or a broken foot. Shoes may be off. An item may be worn, held, or set beside the body. Do not copy a fused hand or an extra hand. Keep every keyword.";
       }
 
-      brief = data.brief ? stripUnsafeBrief(stripBriefChrome(data.brief)) : await characterBrief(apiKey, data.cards);
+      brief = data.brief ? stripUnsafeBrief(stripBriefChrome(data.brief)) : (await characterBrief(apiKey, data.cards)).text;
       scene = data.scene ? stripUnsafeBrief(stripBriefChrome(data.scene)) : await sceneNote(apiKey, data.cards, brief);
       if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
       const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";

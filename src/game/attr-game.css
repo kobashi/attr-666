@@ -1216,6 +1216,23 @@ details[open] summary:after {
   letter-spacing: 0.22em;
   color: var(--muted);
 }
+.stageBlock {
+  margin-top: 12px;
+}
+.stageBlock + .stageBlock {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.redoPair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.redoPair .ghost {
+  width: 100%;
+  padding: 0 8px;
+}
 .stageText {
   margin: 6px 0 0;
   font-size: 14.5px;

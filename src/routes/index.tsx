@@ -864,11 +864,27 @@ const DETAIL_LEVELS = [
 
 function Portrait() {
   const [busy, setBusy] = useState(false);
-  const [job, setJob] = useState<"brief" | "scene" | "pose" | "poseSame" | "poseShift" | "draw" | "same" | "motifs" | "shift">("brief");
+  const [job, setJob] = useState<
+    | "brief"
+    | "briefSame"
+    | "briefShift"
+    | "scene"
+    | "sceneSame"
+    | "sceneShift"
+    | "pose"
+    | "poseSame"
+    | "poseShift"
+    | "draw"
+    | "same"
+    | "motifs"
+    | "shift"
+  >("brief");
   const [sharing, setSharing] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [brief, setBrief] = useState<string | null>(null);
+  const [briefForm, setBriefForm] = useState("");
+  const [briefPattern, setBriefPattern] = useState("");
   const [scene, setScene] = useState<string | null>(null);
   const [pose, setPose] = useState<string | null>(null);
   const [briefNames, setBriefNames] = useState<string[]>([]);
@@ -877,7 +893,22 @@ function Portrait() {
   const [caption, setCaption] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [errorAt, setErrorAt] = useState<
-    "brief" | "postText" | "scene" | "pose" | "poseSame" | "poseShift" | "draw" | "same" | "motifs" | "shift" | "postImage" | null
+    | "brief"
+    | "briefSame"
+    | "briefShift"
+    | "postText"
+    | "scene"
+    | "sceneSame"
+    | "sceneShift"
+    | "pose"
+    | "poseSame"
+    | "poseShift"
+    | "draw"
+    | "same"
+    | "motifs"
+    | "shift"
+    | "postImage"
+    | null
   >(null);
   const [hint, setHint] = useState<string | null>(null);
   const [hintAt, setHintAt] = useState<typeof errorAt>(null);
@@ -894,6 +925,8 @@ function Portrait() {
       const next = readHand().cards.map((card) => card.name).join("\u0001");
       if (sig && next !== sig) {
         setBrief(null);
+        setBriefForm("");
+        setBriefPattern("");
         setScene(null);
         setPose(null);
         setBriefNames([]);
@@ -988,23 +1021,28 @@ function Portrait() {
     return fallback;
   }
 
-  async function writeBrief() {
+  async function writeBrief(redo: "" | "same" | "shift" = "") {
     const live = readHand();
     if (live.cards.length !== 6 || live.cards.some((card) => !card.name || !card.cat)) {
       splash("brief", "先に6枚引いてください。");
       return;
     }
     const first = !brief;
-    setJob("brief");
+    const slot = redo === "same" ? "briefSame" : redo === "shift" ? "briefShift" : "brief";
+    setJob(slot);
     setBusy(true);
     clearSplash();
     try {
-      const res = await writeCharacterText({ data: { cards: live.cards } });
+      const res = await writeCharacterText({
+        data: { cards: live.cards, redo, form: redo ? briefForm : "", pattern: redo === "same" ? briefPattern : "" },
+      });
       if (!res?.ok) {
-        splash("brief", reasonFrom(res) || "文章を作れませんでした。もう一度どうぞ。");
+        splash(slot, reasonFrom(res) || "文章を作れませんでした。もう一度どうぞ。");
         return;
       }
       setBrief(res.brief);
+      setBriefForm(res.form ?? "");
+      setBriefPattern(res.pattern ?? "");
       setScene(null);
       setPose(null);
       setBriefNames(live.cards.map((card) => card.name));
@@ -1016,32 +1054,33 @@ function Portrait() {
       }
     } catch (e) {
       setError(failMessage(e, "文章を作れませんでした。もう一度どうぞ。"));
-      setErrorAt("brief");
+      setErrorAt(slot);
     } finally {
       setBusy(false);
     }
   }
 
-  async function writeScene() {
+  async function writeScene(redo: "" | "same" | "shift" = "") {
     const live = readHand();
+    const slot = redo === "same" ? "sceneSame" : redo === "shift" ? "sceneShift" : "scene";
     if (!brief || live.cards.length !== 6) {
-      splash("scene", "先に文章を作ってください。");
+      splash(slot, "先に文章を作ってください。");
       return;
     }
-    setJob("scene");
+    setJob(slot);
     setBusy(true);
     clearSplash();
     try {
-      const res = await writeSceneNote({ data: { cards: live.cards, brief } });
+      const res = await writeSceneNote({ data: { cards: live.cards, brief, previous: redo ? (scene ?? "") : "", redo } });
       if (!res?.ok) {
-        splash("scene", reasonFrom(res) || "状況を作れませんでした。もう一度どうぞ。");
+        splash(slot, reasonFrom(res) || "状況を作れませんでした。もう一度どうぞ。");
         return;
       }
       setScene(res.scene);
       setPose(null);
     } catch (e) {
       setError(failMessage(e, "状況を作れませんでした。もう一度どうぞ。"));
-      setErrorAt("scene");
+      setErrorAt(slot);
     } finally {
       setBusy(false);
     }
@@ -1214,46 +1253,76 @@ function Portrait() {
           </div>
         }
       >
-        <button className="draw" type="button" disabled={busy} onClick={() => void writeBrief()}>
-          {busy && job === "brief" ? "文章にしています…" : brief ? "文章を作り直す" : "キーワードから文章にする"}
-        </button>
-        {near("brief")}
-        {brief ? (
-          <>
-            <p className="stageText">{brief}</p>
-            <label className="styleField">
-              <span>投稿文</span>
-              <textarea className="promptView" readOnly value={postText(briefNames, brief)} aria-label="Xに投稿する文章" />
-            </label>
-            <div className="portraitActions">
-              <button className="ghost" type="button" disabled={busy} onClick={postWriting}>
-                Xに文章を投稿
+        <div className="stageBlock">
+          <p className="stepLabel">文章</p>
+          {brief ? <p className="stageText">{brief}</p> : null}
+          {brief ? (
+            <div className="redoPair" aria-label="文章の作り直し">
+              <button className="ghost" type="button" disabled={busy} onClick={() => void writeBrief("same")}>
+                {busy && job === "briefSame" ? "この型で作り直しています…" : "この型のまま"}
               </button>
-              {near("postText")}
+              <button className="ghost" type="button" disabled={busy} onClick={() => void writeBrief("shift")}>
+                {busy && job === "briefShift" ? "型を変えています…" : "型を変える"}
+              </button>
             </div>
-          </>
-        ) : null}
-        {brief ? (
-          <>
-            <button className="draw" type="button" disabled={busy} onClick={() => void writeScene()}>
-              {busy && job === "scene" ? "状況を考えています…" : scene ? "状況を作り直す" : "状況を考える"}
+          ) : (
+            <button className="draw" type="button" disabled={busy} onClick={() => void writeBrief("")}>
+              {busy && job === "brief" ? "文章にしています…" : "キーワードから文章にする"}
             </button>
-            {near("scene")}
+          )}
+          {near("brief")}
+          {near("briefSame")}
+          {near("briefShift")}
+          {brief ? (
+            <>
+              <label className="styleField">
+                <span>投稿文</span>
+                <textarea className="promptView" readOnly value={postText(briefNames, brief)} aria-label="Xに投稿する文章" />
+              </label>
+              <div className="portraitActions">
+                <button className="ghost" type="button" disabled={busy} onClick={postWriting}>
+                  Xに文章を投稿
+                </button>
+                {near("postText")}
+              </div>
+            </>
+          ) : null}
+        </div>
+        {brief ? (
+          <div className="stageBlock">
+            <p className="stepLabel">状況</p>
             {scene ? <p className="stageText scene">{scene}</p> : null}
-          </>
+            {scene ? (
+              <div className="redoPair" aria-label="状況の作り直し">
+                <button className="ghost" type="button" disabled={busy} onClick={() => void writeScene("same")}>
+                  {busy && job === "sceneSame" ? "この場で作り直しています…" : "この場のまま"}
+                </button>
+                <button className="ghost" type="button" disabled={busy} onClick={() => void writeScene("shift")}>
+                  {busy && job === "sceneShift" ? "場を変えています…" : "場を変える"}
+                </button>
+              </div>
+            ) : (
+              <button className="draw" type="button" disabled={busy} onClick={() => void writeScene("")}>
+                {busy && job === "scene" ? "状況を考えています…" : "状況を考える"}
+              </button>
+            )}
+            {near("scene")}
+            {near("sceneSame")}
+            {near("sceneShift")}
+          </div>
         ) : null}
         {brief && scene && poseNeeded ? (
-          <>
+          <div className="stageBlock">
+            <p className="stepLabel">ポーズ</p>
+            {pose ? <p className="stageText scene">{pose}</p> : null}
             {pose ? (
-              <div className="portraitActions">
+              <div className="redoPair" aria-label="ポーズの作り直し">
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
-                  {busy && job === "poseSame" ? "同じ方向で作り直しています…" : "同じ方向で作り直す"}
+                  {busy && job === "poseSame" ? "この動きで作り直しています…" : "この動きのまま"}
                 </button>
-                {near("poseSame")}
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("shift")}>
-                  {busy && job === "poseShift" ? "別の方向で作り直しています…" : "別の方向で作り直す"}
+                  {busy && job === "poseShift" ? "動きを変えています…" : "動きを変える"}
                 </button>
-                {near("poseShift")}
               </div>
             ) : (
               <button className="draw" type="button" disabled={busy} onClick={() => void writeBodyPose("")}>
@@ -1261,8 +1330,9 @@ function Portrait() {
               </button>
             )}
             {near("pose")}
-            {pose ? <p className="stageText scene">{pose}</p> : null}
-          </>
+            {near("poseSame")}
+            {near("poseShift")}
+          </div>
         ) : null}
         {readyToDraw ? (
           <>
@@ -1332,7 +1402,9 @@ function Portrait() {
           </details>
         ) : null}
         {url ? (
-          <div className="portraitActions">
+          <div className="stageBlock">
+            <p className="stepLabel">絵</p>
+            <div className="portraitActions">
             <button className="ghost" type="button" disabled={busy} onClick={() => void generate("same")}>
               {busy && job === "same" ? "同じ方向で描き直しています…" : "同じ方向で描き直す"}
             </button>
@@ -1345,6 +1417,7 @@ function Portrait() {
               {busy && job === "shift" ? "絵を見て方向を変えています…" : "方向を変えて描く"}
             </button>
             {near("shift")}
+            </div>
           </div>
         ) : null}
         {url && caption ? (
