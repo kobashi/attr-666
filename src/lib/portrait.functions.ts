@@ -1064,6 +1064,38 @@ function footLine(cards: CardIn[]) {
   return "Feet and shoes, on every redraw and the first draw: exactly two feet. Each ankle enters one shoe or one foot covering. The sole, heel, and opening belong to that one foot. Toes stay inside. No extra foot, no shoe floating off the ankle, no two feet in one shoe, no foot sticking out the side, and no melted heel. If a previous picture broke a foot or a shoe, repair it. Do not copy the broken one.";
 }
 
+const FILLER_DIRECTIONS = [
+  "plain stitching, pockets, and ordinary buttons",
+  "paper, a ticket, or a simple sticker",
+  "stripes, checks, or a small geometric print",
+  "a cloth badge or a plain pin",
+  "a glass bead or a small charm that is not a rose and not a chain",
+  "tape, a sewn patch, or a cloth label",
+  "a pen, a strap, or a plain key ring",
+  "a cuff, a scarf edge, or an umbrella handle",
+];
+
+function fillerBan(cards: CardIn[]) {
+  const has = (name: string, cat?: string) => cards.some((card) => card.name === name && (cat == null || card.cat === cat));
+  const bans: string[] = [];
+  if (!(has("薔薇", "ゴシック") || has("黒薔薇"))) bans.push("roses");
+  if (!has("鎖")) bans.push("chains");
+  if (!has("十字架") && !has("天使界隈")) bans.push("crosses");
+  if (!has("スカル")) bans.push("skulls");
+  if (!has("蜘蛛の巣")) bans.push("spiderwebs");
+  if (!has("蝙蝠") && !has("蝙蝠翼")) bans.push("bats");
+  if (!has("燭台")) bans.push("candlesticks");
+  return bans;
+}
+
+function fillerLine(cards: CardIn[], steer: boolean) {
+  const bans = fillerBan(cards);
+  if (!bans.length) return "";
+  const ban = `Unrequested ornaments: do not add ${bans.join(", ")}. A black, lace, or gothic costume is not a reason to add them.`;
+  if (!steer) return ban;
+  return `${ban} If a small extra ornament is needed, use ${roll(FILLER_DIRECTIONS)}. Do not use a rose or a chain for that extra.`;
+}
+
 function limbNegative(cards: CardIn[], negative: string) {
   if (!limbDelta(cards)) return negative;
   return negative
@@ -1085,6 +1117,7 @@ function promptFor(
   detail: string,
   redrawNote: string,
   holdDirection: boolean,
+  steerOrnament: boolean,
 ) {
   const bright = Math.random() < 0.5 && !askedForDark(cards);
   const frame = widerThanWaist(cards)
@@ -1117,8 +1150,9 @@ function promptFor(
     limbLine(cards),
     gripLine(cards),
     footLine(cards),
+    fillerLine(cards, steerOrnament),
     "Negative prompt:",
-    [LOCKED_NEGATIVE, limbNegative(cards, negative)].filter(Boolean).join(", "),
+    [LOCKED_NEGATIVE, limbNegative(cards, negative), fillerBan(cards).join(", ")].filter(Boolean).join(", "),
   ]
     .filter(Boolean)
     .join("\n");
@@ -1254,8 +1288,9 @@ export const drawPortrait = createServerFn({ method: "POST" })
         const seen = imageUrl ? await strayMotifs(apiKey, imageUrl, data.cards, data.redraw === "motifs") : "";
         if (data.redraw === "motifs") {
           const motifs = seen || "extra prop, extra weapon, extra pattern";
+          const banned = fillerBan(data.cards);
           negative = mergeNegative(negative, motifs);
-          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Replace each with a different accessory, pattern, prop, or weapon. Do not repeat those objects. Keep the same person and the pose idea. Repair a broken grip, a broken limb, a broken foot, or a shoe that does not hold the foot. Do not copy a floating, fused, or extra-handed hold.`;
+          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Replace each with a different accessory, pattern, prop, or weapon. ${banned.length ? `Do not replace them with ${banned.join(", ")}.` : ""} Keep the same person and the pose idea. Repair a broken grip, a broken limb, a broken foot, or a shoe that does not hold the foot. Do not copy a floating, fused, or extra-handed hold.`;
         } else {
           negative = mergeNegative(negative, seen || STRAY_FALLBACK);
         }
@@ -1279,6 +1314,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
         data.detail,
         redrawNote,
         data.redraw === "same" || data.redraw === "motifs",
+        data.redraw !== "same",
       );
       let res: Response | undefined;
       try {
