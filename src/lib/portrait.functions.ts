@@ -199,13 +199,15 @@ function fallbackBrief() {
   return "言葉にしない熱が、仕草の手前で揺れている。";
 }
 
-type FlavorForm = "prose" | "hokku" | "tanka" | "sonnet" | "zekku" | "goose";
+type FlavorForm = "prose" | "hokku" | "tanka" | "sonnet" | "zekku" | "goose" | "rap" | "riddle";
 type ProsePattern = "question" | "break" | "rhetoric" | "omit" | "order" | "line";
 
 function pickFlavorForm(): FlavorForm {
   const roll = Math.random();
-  if (roll < 0.6) return "prose";
-  if (roll < 0.75) return "goose";
+  if (roll < 0.52) return "prose";
+  if (roll < 0.64) return "goose";
+  if (roll < 0.74) return "rap";
+  if (roll < 0.84) return "riddle";
   const poems: FlavorForm[] = ["hokku", "tanka", "sonnet", "zekku"];
   return poems[Math.floor(Math.random() * poems.length)] ?? "prose";
 }
@@ -268,7 +270,11 @@ function briefRequest(
       ? "語りは詩の中に溶かせ。一人称も台詞も書くな。書き下しは訓読だけにして、説明にしない。"
       : form === "goose"
         ? "語りは節そのもの。解説も日記もするな。"
-        : form === "prose"
+        : form === "rap"
+          ? "語りはラップの文句そのもの。自己紹介も解説もするな。"
+          : form === "riddle"
+            ? "語りは問いそのもの。答えも解説もするな。"
+            : form === "prose"
         ? outside
           ? "語りは第三者。状況の報告にはしない。"
           : "語りは本人に寄せてよい。日記にも状況説明にもしない。"
@@ -297,17 +303,25 @@ function briefRequest(
             ? "形式は五言絶句。先に白文を四行、各行は漢字五字だけ。空行を一つ置いてから、書き下しを四行。書き下しは各句の訓読で、かなを含める。現代語訳、題、解説、見出しの「書き下し」は書くな。韻は踏めれば踏む。最後の句で印象を切れ。属性の漢字を一句ずつ割り当てるな。"
             : form === "goose"
               ? "形式はマザーグースの節。二行から四行。行ごとに改行。唱歌の拍で、同じ語か同じ結びを一度繰り返せ。意味は少しずらしてよい。説明も教訓も書くな。既存の童謡や歌の文句は使うな。年齢を幼くするな。子どもは描くな。節の調子だけを借りろ。題は付けるな。"
-              : "形式はソネット。十四行。各行は短く、行ごとに改行して返せ。題、行番号、解説は書くな。前半で像を置き、最後の二行で印象をひっくり返せ。韻は踏めなくてもよい。説明文にするな。";
+              : form === "rap"
+                ? "形式はオリジナルの四行ラップ。行ごとに改行。各行は短く、行末の音か拍を揃えろ。四行のうち二行以上は、同じ母音か同じ語尾で踏め。既存の曲、有名人の韻、サビの文句は使うな。説明も題も書くな。年齢を幼くするな。"
+                : form === "riddle"
+                  ? "形式はなぞなぞ。問いを一行か二行。行ごとに改行してよい。答えは書くな。絵と読み手が答える。既存のなぞなぞは使うな。「なぞなぞ」「答え」「ヒント」という見出しは書くな。年齢を幼くするな。子どもは描くな。"
+                  : "形式はソネット。十四行。各行は短く、行ごとに改行して返せ。題、行番号、解説は書くな。前半で像を置き、最後の二行で印象をひっくり返せ。韻は踏めなくてもよい。説明文にするな。";
   const lead =
     form === "prose"
       ? [
           "カードの下に置くフレーバーテキストを書け。絵の説明にも、人物の紹介にもするな。",
           `属性は文章に全部入れない。${jpCount(prose?.directN ?? 2)}つは一言に滲ませ、${jpCount(prose?.metaphorN ?? 2)}つは暗喩。残りは絵に任せ、文章と絵を相補にしろ。`,
         ]
-      : form === "goose"
+      : form === "goose" || form === "rap" || form === "riddle"
         ? [
-            "カードの下に置く、短い節を書け。絵の説明にも、教訓にもするな。",
-            "属性は一つか二つだけ節の像にしろ。残りは絵で、その人の属性として描け。人に描きにくければ持ち物か背景で代用してよい。",
+            form === "rap"
+              ? "カードの下に置く、四行のラップを書け。絵の説明にも、曲の解説にもするな。"
+              : form === "riddle"
+                ? "カードの下に置く、なぞなぞの問いだけを書け。答えも解説もするな。"
+                : "カードの下に置く、短い節を書け。絵の説明にも、教訓にもするな。",
+            "属性は一つか二つだけ、この型の像にしろ。残りは絵で、その人の属性として描け。人に描きにくければ持ち物か背景で代用してよい。",
           ]
         : [
           "6つの属性から、一読で残るフレーバーテキストを書け。",
@@ -421,7 +435,7 @@ function cleanFlavor(value: string, max: number) {
 
 function keepFlavor(raw: string) {
   const stripped = stripUnsafeBrief(stripBriefChrome(cleanFlavor(raw, 700))).replace(
-    /^\s*(俳句|短歌|ソネット|散文|五言絶句|絶句|マザーグース|童謡)\s*[:：]?\s*/u,
+    /^\s*(俳句|短歌|ソネット|散文|五言絶句|絶句|マザーグース|童謡|ラップ|なぞなぞ|謎々)\s*[:：]?\s*/u,
     "",
   );
   const text = stripped.trim();
@@ -465,7 +479,7 @@ function normalizeZekku(text: string) {
 function tightFlavor(text: string, form: FlavorForm) {
   const lines = flavorLines(text);
   const flat = text.replace(/\s+/g, "");
-  if (lines.some((line) => /^(俳句|短歌|ソネット|五言絶句|絶句|マザーグース|童謡|題|解説)/.test(line))) return false;
+  if (lines.some((line) => /^(俳句|短歌|ソネット|五言絶句|絶句|マザーグース|童謡|ラップ|なぞなぞ|謎々|題|解説|答え)/.test(line))) return false;
   if (form === "prose") {
     if (lines.length > 2 || flat.length < 12 || flat.length > 220) return false;
     const quotes = flat.match(/「[^」]{0,80}」/g) ?? [];
@@ -481,6 +495,21 @@ function tightFlavor(text: string, form: FlavorForm) {
   if (form === "goose") {
     return lines.length >= 2 && lines.length <= 4 && lines.every((line) => line.length <= 24) && flat.length >= 12 && flat.length <= 80;
   }
+  if (form === "rap") {
+    return lines.length === 4 && lines.every((line) => line.length <= 32) && flat.length >= 16 && flat.length <= 120;
+  }
+  if (form === "riddle") {
+    const last = lines[lines.length - 1]?.replace(/。$/, "") ?? "";
+    return (
+      lines.length >= 1 &&
+      lines.length <= 2 &&
+      lines.every((line) => line.length <= 40) &&
+      flat.length >= 8 &&
+      flat.length <= 72 &&
+      !/答え|ヒント/.test(flat) &&
+      (/[？?]$/.test(last) || /(だ|だろ|かな|なんだ|だろう)$/.test(last))
+    );
+  }
   return lines.length === 14 && lines.every((line) => line.length <= 28) && flat.length >= 40 && flat.length <= 320;
 }
 
@@ -490,20 +519,20 @@ async function characterBrief(apiKey: string, cards: CardIn[]) {
   const outside = Math.random() < 0.5;
   const form = pickFlavorForm();
   const prose = form === "prose" ? assignProse(cards) : null;
-  const gooseHint =
-    form === "goose"
-      ? `節に使ってよい属性。一つ、または両方。ほかは絵で、その人の属性として扱え。人に描きにくければ持ち物か背景で代用してよい: ${[...cards]
-          .sort(() => Math.random() - 0.5)
-          .slice(0, 2)
-          .map((card) => `${card.name}（${card.cat}）`)
-          .join("、")}`
-      : lines;
+  const short = form === "goose" || form === "rap" || form === "riddle";
+  const formHint = short
+    ? `この型に使ってよい属性。一つ、または両方。ほかは絵で、その人の属性として扱え。人に描きにくければ持ち物か背景で代用してよい: ${[...cards]
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 2)
+        .map((card) => `${card.name}（${card.cat}）`)
+        .join("、")}`
+    : lines;
   let closest = "";
   const deadline = Date.now() + 80_000;
   for (const temperature of [0.7, 0.5, 0.3, 0.2]) {
     if (Date.now() >= deadline) break;
     try {
-      const raw = await askBrief(apiKey, briefRequest(gooseHint, sense, outside, form, prose), temperature);
+      const raw = await askBrief(apiKey, briefRequest(formHint, sense, outside, form, prose), temperature);
       const next = keepFlavor(stripPictureNotes(raw));
       if (!next) continue;
       if (!closest || next.length < closest.length) closest = next;
