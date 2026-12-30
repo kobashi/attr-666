@@ -1298,6 +1298,10 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
     lines.push(faceCast(cards, hint));
   }
   if (!aboutCostume(cards) && !holdDirection) lines.push(clothLine(cards, detail));
+  else if (!holdDirection && detail !== "plain" && oddFashion(cards)) lines.push(oddClothLine());
+  else if (!holdDirection && detail !== "plain" && eccentricNamed(cards)) {
+    lines.push("The keyword already names a fashion. Keep that look eccentric and specific. Do not collapse it into a plain T-shirt or a normal neat outfit.");
+  }
   if (!style && !holdDirection) lines.push(`Medium: ${roll(bright ? BRIGHT_RENDERS : OPEN_RENDERS)}.`);
   return lines.join("\n");
 }
@@ -1443,7 +1447,37 @@ const CLOTH_WEAR = [
   "a small glass bottle kept in a pocket",
 ];
 
+const ODD_CLOTHES = [
+  "an asymmetric hem, one side long and one side short, over simple clothes",
+  "a sculptural collar larger than the shoulders, with a plain body",
+  "a deconstructed jacket, seams visible, over a simple dress or trousers",
+  "extreme sleeves only, the rest of the outfit quiet",
+  "a stiff geometric dress, more architecture than print",
+  "a tailored jacket with a sport skirt or shorts, mismatched on purpose",
+  "a long coat with one architectural fold, not a cape and not armor",
+  "stacked collars and an otherwise quiet outfit, no jewelry pile",
+  "unusual color-block panels, no character print and no logo",
+  "a very high waist or a very low waist, still fully clothed, not lingerie",
+  "wrapped cloth that is not a kimono and not a costume",
+  "one exaggerated proportion, such as a cropped jacket over very wide trousers",
+];
+
+function oddFashion(cards: CardIn[]) {
+  const names = cards.map((card) => card.name).join("\n");
+  if (/コンサバ|ノームコア|清楚|塩顔|地味|質素|ボーイッシュ|クーデレ/.test(names)) return false;
+  return /モード系/.test(names);
+}
+
+function eccentricNamed(cards: CardIn[]) {
+  return cards.some((card) => /原宿系|デコラ|ゆめかわ|Y2K|サブカル系|パンク|地雷|量産型|ギャル|V系/.test(card.name));
+}
+
+function oddClothLine() {
+  return `One eccentric but wearable fashion outfit, still one clothed person: ${roll(ODD_CLOTHES)}. Do not turn it into armor, a uniform, a school outfit, or a plain T-shirt.`;
+}
+
 function clothTone(cards: CardIn[]) {
+  if (oddFashion(cards)) return "odd";
   const text = cards.map((card) => `${card.name}\n${card.cat}`).join("\n");
   const plain = /塩顔|地味|質素|清貧|無地|シンプル|ナチュラル|ボーイッシュ|無機質|無感情|無表情|ダウナー|陰キャ|根暗|寡黙|無口|無愛想|帰宅部|真面目|すっぴん|禁欲|ストイック|ミニマル|清楚|クーデレ/.test(text);
   const ornate = /ゴシック|ロリータ|ゴスロリ|アイドル|お嬢|ギャル|量産型|地雷|派手|チャラ|ホスト|ビジュアル|魔法少女|フリル|キラキラ|ティアラ|王女|セレブ|港区/.test(text);
@@ -1456,8 +1490,10 @@ const BARE_CLOTH = "Solid cloth, no print and no pattern. No added hat, tie, glo
 
 function clothLine(cards: CardIn[], detail: string) {
   const tone = detail === "plain" ? "plain" : clothTone(cards);
+  if (tone === "odd") return oddClothLine();
   const bare = tone === "plain" || (tone === "open" && Math.random() < 0.34);
   if (bare) return `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. ${BARE_CLOTH}`;
+  if (tone === "open" && Math.random() < 0.18) return oddClothLine();
   const patterns = tone === "ornate" ? CLOTH_PATTERNS.filter((item) => item !== "a solid color") : CLOTH_PATTERNS;
   const wear = tone === "ornate" ? CLOTH_WEAR.filter((item) => item !== "nothing extra") : CLOTH_WEAR;
   return `No keyword names clothes. Coordinate: ${roll(OPEN_CLOTHES)}. Cloth design, on the clothes and not as a separate object: ${roll(patterns)}. At most one added wearable: ${roll(wear)}.`;
@@ -1466,6 +1502,9 @@ function clothLine(cards: CardIn[], detail: string) {
 function fillerLine(steer: boolean, cards: CardIn[], detail: string) {
   if (!steer) return "";
   const tone = detail === "plain" ? "plain" : clothTone(cards);
+  if (tone === "odd" || (detail !== "plain" && eccentricNamed(cards))) {
+    return "Keep the eccentric fashion the keyword names. Do not add a second ornament family.";
+  }
   if (tone === "plain" || (tone === "open" && Math.random() < 0.4)) {
     return "The clothes are already named. Do not add a print, a hat, jewelry, a chain, a flower, embroidery, or a bottle that no keyword names.";
   }
