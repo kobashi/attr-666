@@ -1065,35 +1065,23 @@ function footLine(cards: CardIn[]) {
 }
 
 const FILLER_DIRECTIONS = [
+  "a rose, a petal, or a floral print",
+  "a thin chain, a cross, or a small metal charm",
   "plain stitching, pockets, and ordinary buttons",
   "paper, a ticket, or a simple sticker",
   "stripes, checks, or a small geometric print",
   "a cloth badge or a plain pin",
-  "a glass bead or a small charm that is not a rose and not a chain",
+  "a glass bead, a pearl, or a bell",
   "tape, a sewn patch, or a cloth label",
   "a pen, a strap, or a plain key ring",
   "a cuff, a scarf edge, or an umbrella handle",
+  "lace edging or a ribbon",
+  "a tiny skull, web, or bat mark",
 ];
 
-function fillerBan(cards: CardIn[]) {
-  const has = (name: string, cat?: string) => cards.some((card) => card.name === name && (cat == null || card.cat === cat));
-  const bans: string[] = [];
-  if (!(has("薔薇", "ゴシック") || has("黒薔薇"))) bans.push("roses");
-  if (!has("鎖")) bans.push("chains");
-  if (!has("十字架") && !has("天使界隈")) bans.push("crosses");
-  if (!has("スカル")) bans.push("skulls");
-  if (!has("蜘蛛の巣")) bans.push("spiderwebs");
-  if (!has("蝙蝠") && !has("蝙蝠翼")) bans.push("bats");
-  if (!has("燭台")) bans.push("candlesticks");
-  return bans;
-}
-
-function fillerLine(cards: CardIn[], steer: boolean) {
-  const bans = fillerBan(cards);
-  if (!bans.length) return "";
-  const ban = `Unrequested ornaments: do not add ${bans.join(", ")}. A black, lace, or gothic costume is not a reason to add them.`;
-  if (!steer) return ban;
-  return `${ban} If a small extra ornament is needed, use ${roll(FILLER_DIRECTIONS)}. Do not use a rose or a chain for that extra.`;
+function fillerLine(steer: boolean) {
+  if (!steer) return "";
+  return `If you add an ornament that no keyword names, prefer this direction and no second family: ${roll(FILLER_DIRECTIONS)}. Do not use the same rose-and-chain set on every picture. A keyword that names a rose, a chain, or another ornament still wins.`;
 }
 
 function limbNegative(cards: CardIn[], negative: string) {
@@ -1127,7 +1115,7 @@ function promptFor(
   const redirect =
     redrawNote ||
     (shift
-      ? "Redirect from the previous picture. Keep the same character text, situation, and pose idea, and keep the character large. Change the silhouette, palette, cloth, and light. Repair a broken grip, a broken limb, a broken foot, or a shoe that does not hold the foot. Do not copy a floating, fused, or extra-handed hold."
+      ? "Redirect from the previous picture. Keep the same character text, situation, and pose idea, and keep the character large. Change the silhouette, palette, cloth, and light. Unrequested ornaments are the part that changes. Replace them. Repair a broken grip, a broken limb, a broken foot, or a shoe that does not hold the foot. Do not copy a floating, fused, or extra-handed hold."
       : "");
   return [
     "Draw one clothed adult, large in the frame and clearly the subject. Every keyword is a trait of this one character. Food, weapons, accessories, flowers, scent, and marks are worn, held, or used as that character's emblem. Do not leave them unused on the floor or in the scenery. A place may be the background only when it cannot belong to the body. That background is not a second subject. The flavor text is mood only and may omit a trait. Draw every keyword's meaning. A temperament word must not recast the person as a parent, a child, a spouse, a boss, a monster, a machine, or a second person.",
@@ -1150,9 +1138,9 @@ function promptFor(
     limbLine(cards),
     gripLine(cards),
     footLine(cards),
-    fillerLine(cards, steerOrnament),
+    fillerLine(steerOrnament),
     "Negative prompt:",
-    [LOCKED_NEGATIVE, limbNegative(cards, negative), fillerBan(cards).join(", ")].filter(Boolean).join(", "),
+    [LOCKED_NEGATIVE, limbNegative(cards, negative)].filter(Boolean).join(", "),
   ]
     .filter(Boolean)
     .join("\n");
@@ -1288,9 +1276,8 @@ export const drawPortrait = createServerFn({ method: "POST" })
         const seen = imageUrl ? await strayMotifs(apiKey, imageUrl, data.cards, data.redraw === "motifs") : "";
         if (data.redraw === "motifs") {
           const motifs = seen || "extra prop, extra weapon, extra pattern";
-          const banned = fillerBan(data.cards);
           negative = mergeNegative(negative, motifs);
-          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Replace each with a different accessory, pattern, prop, or weapon. ${banned.length ? `Do not replace them with ${banned.join(", ")}.` : ""} Keep the same person and the pose idea. Repair a broken grip, a broken limb, a broken foot, or a shoe that does not hold the foot. Do not copy a floating, fused, or extra-handed hold.`;
+          redrawNote = `Keep every keyword visible. Do not drop or replace a trait, a costume, a prop, or a weapon that a keyword names. The previous picture added these objects that were not requested: ${motifs}. Those unrequested objects are the part that changes. Replace each with a different accessory, pattern, prop, or weapon. Keep the same person and the pose idea. Repair a broken grip, a broken limb, a broken foot, or a shoe that does not hold the foot. Do not copy a floating, fused, or extra-handed hold.`;
         } else {
           negative = mergeNegative(negative, seen || STRAY_FALLBACK);
         }
