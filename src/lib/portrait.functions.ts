@@ -4,7 +4,7 @@ import { getSql } from "@/lib/db";
 import { DEFAULT_NEGATIVE } from "@/lib/portrait-negative";
 import { BARE_LORI, rejectPortraitText } from "@/lib/portrait-guard";
 import { drawBrief, isTraitCat, pictureLine, pictureNotes, stripPictureNotes, writerLine } from "@/lib/portrait-gloss";
-import { fallbackPose, poseSpecified } from "@/lib/portrait-pose";
+import { fallbackPose, poseNudge, poseSpecified } from "@/lib/portrait-pose";
 import { addPortraitUse } from "@/lib/usage.functions";
 
 type Side = "omote" | "ura" | "chaotic";
@@ -748,8 +748,9 @@ function poseRequest(lines: string, brief: string, scene: string, previous: stri
     "キャラの全身のポーズを一文で書け。",
     READING_RULE,
     "フレーバーの暗喩に合わせすぎて、服、体、持ち物、種族の特徴を隠すな。見える属性は、このポーズでも残る体勢にしろ。",
-    "見た目の語があるなら、その身体や持ち物に合う姿勢を選べ。持ち物は、身につける、手にする、そばに置く、のどれでもよい。手で持たせる必要はない。持つなら、その手が届き、指が握れる体勢にしろ。手と足は破綻させるな。靴は脱げていてよい。腕や足を増やすな。寝転がる、転ぶ、こける、跳ぶ、走る、もたれる、かがむ、よろける、も立ちや腰かけと同じ候補だ。",
-    "性格、感情、関係、口調など、見た目に出ない語だけのときは、無関係な走りやジャンプを足すな。気持ちが体に出る姿勢を一つ。視線をそらす、肩をすくめる、腕を組む、身を引く、前のめりになる、壁に寄りかかる、膝を抱える、手を伸ばしかける、力を抜く、のいずれかで見せろ。",
+    "見た目の語があるなら、その身体や持ち物に合う姿勢を選べ。持ち物は、身につける、手にする、そばに置く、のどれでもよい。手で持たせる必要はない。持つなら、その手が届き、指が握れる体勢にしろ。手と足は破綻させるな。靴は脱げていてよい。腕や足を増やすな。静止の直立や腰かけを既定にするな。運動の瞬間、ヨガ、片手のサイン、アイドルのステップ、ヒーローの動作も、立ちや腰かけと同じ候補だ。",
+    "性格、感情、関係、口調など、見た目に出ない語だけのときは、無関係な殴りや全力疾走を足すな。気持ちは重心で見せ、体はその瞬間の形にしてよい。",
+    poseNudge(`${brief}\n${scene}\n${lines}`, previous),
     "内面は文字や吹き出しにしない。服は着ている。性的な体勢にしない。年齢を下げるな。新しい服、新しい職業、新しい場所、新しい事件は足すな。注釈や括弧の補足は本文に書くな。",
     "フレーバーの暗喩と状況に合う、一つのポーズだけ。見える属性は残せよ。",
     previous ? `前回とは違う型にしろ。前回: ${previous}` : "",
@@ -786,7 +787,7 @@ function poseReviewRequest(lines: string, brief: string, scene: string, pose: st
     READING_RULE,
     "6つの属性のうち、フレーバーにも状況にも意味が現れていないものだけを、このポーズで拾え。拾うときも補足の意味で拾え。",
     "両方に既にある属性のために、ポーズを作り直すな。",
-    "気質や関係は、体の向き、重心、視線、力の入れ方で見せろ。",
+    "気質や関係は、体の向き、重心、視線、力の入れ方で見せろ。動きの瞬間、サイン、ストレッチ、アクションを、直立に戻すな。",
     "物は、身につける、手にする、そばに置く、のどれでもよい。手で持たせる必要はない。",
     "手と足は破綻させるな。靴は脱げていてよい。腕や足を増やすな。",
     "一文のまま。漏れがなければ下書きをそのまま返せ。注釈は書くな。",
@@ -1039,6 +1040,16 @@ const POSES: Fitted[] = [
   { line: "just slipped, one knee down, torso up", keys: ["滑", "転倒"] },
   { line: "mid-jump, both feet off the ground", keys: ["跳", "ジャンプ"] },
   { line: "sprinting, body leaned forward", keys: ["走", "疾走"] },
+  { line: "the instant a kick leaves the ground, only one leg extended", keys: ["蹴", "ヒーロー", "空手"] },
+  { line: "a punch just thrown, the other arm chambered", keys: ["パンチ", "拳", "格闘"] },
+  { line: "landing, one knee soft, face still forward", keys: ["着地", "ヒーロー", "忍者"] },
+  { line: "a dance step with one foot still in the air", keys: ["アイドル", "ダンス", "踊", "チア"] },
+  { line: "one hand making a peace sign, the other arm down", keys: ["配信", "ピース", "アイドル"] },
+  { line: "a tree pose, one foot at the inner thigh, hands overhead", keys: ["ヨガ", "軟体", "柔軟"] },
+  { line: "a warrior pose, front knee bent, arms reaching opposite ways", keys: ["ヨガ", "ストレッチ"] },
+  { line: "mid-swing with a bat or racket, face still visible", keys: ["野球", "テニス"] },
+  { line: "the moment before entering the water, body long", keys: ["水泳", "競泳"] },
+  { line: "playing a wind instrument, cheeks not distorted", keys: ["吹部", "笛"] },
   { line: "reclining, legs stretched, clothed", keys: ["寝そべ", "足を投げ"] },
   { line: "ducking, torso low, face still visible", keys: ["かが", "身をかが"] },
   { line: "full body, weight on one leg, facing out", keys: [] },
