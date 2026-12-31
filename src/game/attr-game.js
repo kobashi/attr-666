@@ -593,32 +593,45 @@ function deckOffset(host){
     y: originY - (rect.top + rect.height / 2)
   };
 }
-function arrive(slot, order){
-  var card = slot.el;
-  var host = card.parentElement;
-  if (!host || !slot.card) return;
+function finishDeal(host){
+  if (!host) return;
+  host.classList.remove("dealing");
+  host.style.zIndex = "";
+  host.style.animationDelay = "";
+  host.style.removeProperty("--from-x");
+  host.style.removeProperty("--from-y");
+}
+function armDeal(host, order){
   var from = deckOffset(host);
   var delay = (order || 0) * 0.12;
   host.style.setProperty("--from-x", from.x.toFixed(1) + "px");
   host.style.setProperty("--from-y", from.y.toFixed(1) + "px");
   host.style.animationDelay = delay + "s";
-  host.style.zIndex = String(20 + (order || 0));
+  host.style.zIndex = String(10 + (order || 0));
   host.classList.remove("dealing");
-  void host.offsetWidth;
+  return delay;
+}
+function startDeal(host, delay){
   host.classList.add("dealing");
   setTimeout(playLand, delay * 1000 + 420);
-  function done(ev){
-    if (ev.animationName !== "dealIn") return;
-    host.classList.remove("dealing");
-    host.style.zIndex = "";
-    host.style.animationDelay = "";
-    host.removeEventListener("animationend", done);
-  }
-  host.addEventListener("animationend", done);
+  setTimeout(function(){ finishDeal(host); }, delay * 1000 + 820);
+}
+function arrive(slot, order){
+  var host = slot.el.parentElement;
+  if (!host || !slot.card) return;
+  var delay = armDeal(host, order);
+  requestAnimationFrame(function(){ startDeal(host, delay); });
 }
 function dealHand(){
+  var jobs = [];
   slots.forEach(function(slot, i){
-    if (slot.card) arrive(slot, i);
+    if (!slot.card) return;
+    var host = slot.el.parentElement;
+    if (!host) return;
+    jobs.push({ host: host, delay: armDeal(host, i) });
+  });
+  requestAnimationFrame(function(){
+    jobs.forEach(function(job){ startDeal(job.host, job.delay); });
   });
 }
 
