@@ -562,25 +562,20 @@ function tone(ctx, freq, dur, type, gain, delay){
   osc.start(t);
   osc.stop(t + dur + 0.02);
 }
-function rustle(ctx, dur, gain, delay){
+function chime(ctx, freq, dur, gain, delay){
   var t = ctx.currentTime + (delay || 0);
-  var frames = Math.max(1, Math.floor(ctx.sampleRate * dur));
-  var buf = ctx.createBuffer(1, frames, ctx.sampleRate);
-  var data = buf.getChannelData(0);
-  for (var i = 0; i < frames; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / frames);
-  var src = ctx.createBufferSource();
-  src.buffer = buf;
-  var filter = ctx.createBiquadFilter();
-  filter.type = "bandpass";
-  filter.frequency.value = 1400;
-  filter.Q.value = 0.7;
+  var osc = ctx.createOscillator();
   var amp = ctx.createGain();
-  amp.gain.setValueAtTime(gain, t);
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(freq * 1.02, t + dur);
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.04, dur * 0.25));
   amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(filter);
-  filter.connect(amp);
+  osc.connect(amp);
   amp.connect(ctx.destination);
-  src.start(t);
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
 }
 function playKeep(on){
   whenRunning(function(ctx){
@@ -589,15 +584,17 @@ function playKeep(on){
 }
 function playThrow(){
   whenRunning(function(ctx){
-    rustle(ctx, 0.16, 0.55, 0);
-    tone(ctx, 360, 0.12, "sawtooth", 0.08, 0);
+    chime(ctx, 523.25, 0.16, 0.07, 0);
+    chime(ctx, 659.25, 0.18, 0.06, 0.06);
+    chime(ctx, 783.99, 0.22, 0.05, 0.12);
   });
 }
 function playLand(){
   whenRunning(function(ctx){
-    rustle(ctx, 0.07, 0.7, 0);
-    tone(ctx, 980, 0.07, "triangle", 0.18, 0);
-    tone(ctx, 1460, 0.05, "sine", 0.08, 0.03);
+    chime(ctx, 523.25, 0.46, 0.06, 0);
+    chime(ctx, 659.25, 0.5, 0.055, 0.03);
+    chime(ctx, 783.99, 0.54, 0.05, 0.06);
+    chime(ctx, 1046.5, 0.42, 0.035, 0.1);
   });
 }
 function playLandSoon(delay){
