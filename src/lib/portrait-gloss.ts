@@ -965,6 +965,11 @@ const SENSES: { name: string; cat: string; note: string }[] = [
   { name: "余", cat: "一人称・呼び方", note: "一人称が余。王の衣装や子どもの姿にはしない" },
 ];
 
+export function glossFor(name: string, cat = "") {
+  const specific = SENSES.find((sense) => sense.name === name && (!cat || sense.cat === cat));
+  return specific?.note ?? NOTE.get(name) ?? "";
+}
+
 export function senseHits(cards: { name: string; cat: string }[]): PictureReading[] {
   const seen = new Set<string>();
   const hits: PictureReading[] = [];

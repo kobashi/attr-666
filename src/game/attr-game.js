@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { glossFor } from "../lib/portrait-gloss";
 export function bootAttrGame() {
   if (window.__ATTR_GAME_BOOTED && document.querySelector("#hand .slot")) return;
   window.__ATTR_GAME_BOOTED = true;
@@ -304,6 +305,44 @@ function numberLabel(c){
 }
 
 function buildSlots(){
+  var pop = document.createElement("div");
+  pop.className = "glossPop";
+  pop.hidden = true;
+  pop.innerHTML = '<p class="glossTerm"></p><p class="glossCat"></p><p class="glossBody"></p>';
+  document.body.appendChild(pop);
+  var glossOpen = false;
+  function hideGloss(){
+    glossOpen = false;
+    pop.hidden = true;
+  }
+  function showGloss(slot){
+    var c = slot.card;
+    if (!c) return;
+    pop.querySelector(".glossTerm").textContent = c.name;
+    pop.querySelector(".glossCat").textContent = c.cat;
+    pop.querySelector(".glossBody").textContent = glossFor(c.name, c.cat) || "補足はありません。";
+    var rect = slot.el.getBoundingClientRect();
+    var width = Math.min(320, window.innerWidth - 24);
+    var left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    pop.style.width = width + "px";
+    pop.hidden = false;
+    var height = pop.offsetHeight;
+    var top = rect.bottom + 8;
+    if (top + height > window.innerHeight - 12) top = Math.max(12, rect.top - height - 8);
+    pop.style.left = left + "px";
+    pop.style.top = top + "px";
+    glossOpen = true;
+  }
+  pop.addEventListener("pointerdown", function(e){
+    e.stopPropagation();
+    hideGloss();
+  });
+  document.addEventListener("pointerdown", function(e){
+    if (!glossOpen || pop.hidden) return;
+    if (pop.contains(e.target)) return;
+    if (e.target.closest && e.target.closest("#hand .card")) return;
+    hideGloss();
+  }, true);
   for (var i = 0; i < 6; i++){
     var slot = document.createElement("div");
     slot.className = "slot";
@@ -321,28 +360,138 @@ function buildSlots(){
       '</span>' +
       '<span class="face back"><span class="mark">属</span></span>';
     (function(idx){
-      var lastToggle = 0;
-      function toggle(){
-        var now = Date.now();
-        if (now - lastToggle < 400) return;
-        lastToggle = now;
-        if (busy || !slots[idx].card) return;
-        if (slots[idx].keep) releaseKeep(slots[idx]);
-        else {
-          slots[idx].keep = true;
-          window.dispatchEvent(new CustomEvent("attr-keep", { detail: { name: slots[idx].card.name, on: true } }));
+      var startX = 0;
+      var startY = 0;
+      var pid = null;
+      var held = false;
+      var swiped = false;
+      var moved = false;
+      var timer = 0;
+      function current(){ return slots[idx]; }
+      btn.addEventListener("pointerdown", function(e){
+        if (e.button != null && e.button !== 0) return;
+        if (glossOpen){
+          hideGloss();
+          return;
         }
-        slots[idx].el.setAttribute("aria-pressed", String(slots[idx].keep));
-        paint(slots[idx]);
-        updateSummary();
-      }
-      btn.addEventListener("pointerup", toggle);
-      btn.addEventListener("click", toggle);
+        if (busy || !current().card) return;
+        startX = e.clientX;
+        startY = e.clientY;
+        pid = e.pointerId;
+        held = false;
+        swiped = false;
+        moved = false;
+        try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+        clearTimeout(timer);
+        timer = setTimeout(function(){
+          if (pid == null) return;
+          held = true;
+          showGloss(current());
+        }, 520);
+      });
+      btn.addEventListener("pointermove", function(e){
+        if (pid !== e.pointerId) return;
+        var dx = e.clientX - startX;
+        var dy = e.clientY - startY;
+        if (Math.abs(dx) > 12 || Math.abs(dy) > 12){
+          moved = true;
+          clearTimeout(timer);
+        }
+        if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.15) swiped = true;
+      });
+      btn.addEventListener("pointerup", function(e){
+        if (pid !== e.pointerId) return;
+        clearTimeout(timer);
+        pid = null;
+        if (held) return;
+        if (swiped){
+          if (redrawOne(current())) playSwipe();
+          return;
+        }
+        if (moved || busy || !current().card) return;
+        toggleKeep(current());
+      });
+      btn.addEventListener("pointercancel", function(){
+        clearTimeout(timer);
+        pid = null;
+        held = false;
+        swiped = false;
+        moved = false;
+      });
+      btn.addEventListener("click", function(e){ e.preventDefault(); });
+      btn.addEventListener("contextmenu", function(e){ e.preventDefault(); });
     })(i);
     slot.appendChild(btn);
     handEl.appendChild(slot);
     slots.push({ el: btn, card: null, keep: false });
   }
+}
+
+function toggleKeep(slot){
+  if (busy || !slot.card) return;
+  if (slot.keep) releaseKeep(slot);
+  else {
+    slot.keep = true;
+    window.dispatchEvent(new CustomEvent("attr-keep", { detail: { name: slot.card.name, on: true } }));
+  }
+  slot.el.setAttribute("aria-pressed", String(slot.keep));
+  paint(slot);
+  updateSummary();
+  playKeep(slot.keep);
+}
+
+function redrawOne(slot){
+  if (busy || !slot.card) return false;
+  if (slot.keep) releaseKeep(slot);
+  slot.el.setAttribute("aria-pressed", "false");
+  var used = slots.filter(function(s){ return s.card; }).map(function(s){ return s.card.id; });
+  var fresh = pick(used, 1);
+  slot.card = fresh[0] || null;
+  if (!slot.card){
+    slot.el.classList.add("flipped");
+    updateSummary();
+    return false;
+  }
+  paint(slot);
+  slot.el.classList.remove("flipped");
+  slot.el.classList.remove("pop");
+  void slot.el.offsetWidth;
+  slot.el.classList.add("pop");
+  draws++;
+  drawCountEl.textContent = draws;
+  updateSummary();
+  if (window.__attrOnDraw) window.__attrOnDraw();
+  else window.__attrDrawsPending = (window.__attrDrawsPending || 0) + 1;
+  return true;
+}
+
+var audioCtx = null;
+function audio(){
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+function blip(freq, dur, type, gain){
+  try {
+    var ctx = audio();
+    var osc = ctx.createOscillator();
+    var amp = ctx.createGain();
+    osc.type = type || "triangle";
+    osc.frequency.value = freq;
+    amp.gain.setValueAtTime(gain || 0.04, ctx.currentTime);
+    amp.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    osc.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + dur);
+  } catch (e) {}
+}
+function playKeep(on){
+  blip(on ? 680 : 360, 0.07, "triangle", 0.045);
+}
+function playSwipe(){
+  blip(240, 0.05, "sine", 0.03);
+  setTimeout(function(){ blip(560, 0.08, "triangle", 0.04); }, 45);
 }
 
 function paint(slot){
@@ -360,7 +509,7 @@ function paint(slot){
   slot.el.querySelector(".group").textContent = c.group;
   var mark = slot.el.querySelector(".back .mark");
   if (mark) mark.textContent = "属";
-  slot.el.setAttribute("aria-label", (many() ? SIDE_LABEL[c.side] + "のカード、" : "") + numberLabel(c) + " " + c.name + "（" + c.cat + "）" + (slot.keep ? "、キープ中" : "。タップでキープ"));
+  slot.el.setAttribute("aria-label", (many() ? SIDE_LABEL[c.side] + "のカード、" : "") + numberLabel(c) + " " + c.name + "（" + c.cat + "）" + (slot.keep ? "、キープ中" : "。タップでキープ、スワイプで引き直し、長押しで補足"));
 }
 
 function pick(excludeIds, count){
@@ -431,7 +580,7 @@ function restoreHand(){
 
 function setBusy(v){
   busy = v;
-  drawBtn.disabled = v;
+  if (drawBtn) drawBtn.disabled = v;
   Object.keys(modeBtns).forEach(function(key){ modeBtns[key].disabled = v; });
 }
 
@@ -452,9 +601,10 @@ function toast(msg){
   toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, 2200);
 }
 
-drawBtn.addEventListener("click", draw);
+if (drawBtn) drawBtn.addEventListener("click", draw);
 
-document.getElementById("clearKeepBtn").addEventListener("click", function(){
+var clearKeepBtn = document.getElementById("clearKeepBtn");
+if (clearKeepBtn) clearKeepBtn.addEventListener("click", function(){
   slots.forEach(function(s){
     if (s.keep) releaseKeep(s);
     s.el.setAttribute("aria-pressed", "false");

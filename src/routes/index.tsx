@@ -100,15 +100,9 @@ function Home() {
         </div>
 
         <div className="controls">
-          <button className="draw" id="drawBtn" type="button">
-            引き直す
-          </button>
           <span className="screenCount">
             この画面 <b id="drawCount">0</b> 回
           </span>
-          <button className="ghost" id="clearKeepBtn" type="button">
-            キープ解除
-          </button>
         </div>
 
         <section className="hand" id="hand" aria-label="引いた6枚の属性カード" />

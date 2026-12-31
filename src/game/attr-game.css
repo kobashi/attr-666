@@ -401,7 +401,7 @@ button {
   height: 100%;
   transform-style: preserve-3d;
   -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
+  touch-action: pan-y;
   cursor: pointer;
   background: 0 0;
   border: 0;
@@ -1161,6 +1161,38 @@ details[open] summary:after {
 .toast.show {
   opacity: 1;
   transform: translate(-50%);
+}
+.glossPop {
+  z-index: 40;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 12px 14px 14px;
+  position: fixed;
+}
+.glossPop[hidden] {
+  display: none;
+}
+.glossPop .glossTerm {
+  margin: 0;
+  font-family: "Shippori Mincho B1", serif;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.glossPop .glossCat {
+  color: var(--muted);
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 800;
+}
+.glossPop .glossBody {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.65;
 }
 @media (prefers-reduced-motion: reduce) {
   .card,
