@@ -1137,7 +1137,7 @@ function Portrait() {
     const first = window.requestAnimationFrame(() => {
       second = window.requestAnimationFrame(() => {
         const el = document.querySelector(`[data-reveal="${reveal.target}"]`);
-        el?.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "start" });
+        el?.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "center" });
       });
     });
     return () => {
@@ -1484,8 +1484,12 @@ function Portrait() {
           </div>
         }
       >
-        <div className="stageBlock" data-reveal="brief">
-          {brief ? <InkText key={brief} text={brief} /> : null}
+        <div className="stageBlock">
+          {brief ? (
+            <div data-reveal="brief">
+              <InkText key={brief} text={brief} />
+            </div>
+          ) : null}
           {brief ? (
             <div className="redoPair" aria-label="文章の作り直し">
               <button className="ghost" type="button" disabled={busy} onClick={() => void writeBrief("same")}>
@@ -1513,8 +1517,12 @@ function Portrait() {
           ) : null}
         </div>
         {brief ? (
-          <div className="stageBlock" data-reveal="scene">
-            {scene ? <InkText key={scene} text={scene} scene /> : null}
+          <div className="stageBlock">
+            {scene ? (
+              <div data-reveal="scene">
+                <InkText key={scene} text={scene} scene />
+              </div>
+            ) : null}
             {scene ? (
               <div className="redoPair" aria-label="状況の作り直し">
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeScene("same")}>
@@ -1535,8 +1543,12 @@ function Portrait() {
           </div>
         ) : null}
         {brief && scene && poseNeeded ? (
-          <div className="stageBlock" data-reveal="pose">
-            {pose ? <InkText key={pose} text={pose} scene /> : null}
+          <div className="stageBlock">
+            {pose ? (
+              <div data-reveal="pose">
+                <InkText key={pose} text={pose} scene />
+              </div>
+            ) : null}
             {pose ? (
               <div className="redoPair" aria-label="ポーズの作り直し">
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
