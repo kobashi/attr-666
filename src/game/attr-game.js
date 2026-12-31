@@ -1653,10 +1653,18 @@ function releaseKeep(slot){
     window.dispatchEvent(new CustomEvent("attr-keep", { detail: { name: name, on: false } }));
   }
 }
-function fill(){
-  var keptIds = slots.filter(function(s){ return s.keep && s.card; }).map(function(s){ return s.card.id; });
-  var targets = slots.filter(function(s){ return !(s.keep && s.card); });
-  var fresh = pick(keptIds, targets.length);
+function fill(onlyEmpty){
+  var exclude = slots.filter(function(s){
+    return onlyEmpty ? s.card : s.keep && s.card;
+  }).map(function(s){ return s.card.id; });
+  var targets = slots.filter(function(s){
+    return onlyEmpty ? !s.card : !(s.keep && s.card);
+  });
+  if (!targets.length){
+    updateSummary();
+    return;
+  }
+  var fresh = pick(exclude, targets.length);
   targets.forEach(function(slot, i){
     slot.card = fresh[i] || null;
     if (!slot.card){
@@ -1680,16 +1688,10 @@ function toggleSide(side){
   }
   activeSides[side] = !activeSides[side];
   syncPool();
-  slots.forEach(function(s){
-    if (s.card && !activeSides[s.card.side]){
-      releaseKeep(s);
-      s.card = null;
-      s.el.setAttribute("aria-pressed", "false");
-    }
-  });
+  var dropped = dropBlocked(true);
   updateCounts();
   renderDeck();
-  fill();
+  if (dropped) fill(true);
   return sideSnapshot();
 }
 function allSidesOn(){
@@ -1725,11 +1727,12 @@ function namesInCategory(side, cat){
   });
   return names;
 }
-function dropBlocked(){
+function dropBlocked(protectKeep){
   var dropped = false;
   slots.forEach(function(s){
     if (!s.card) return;
     if (activeSides[s.card.side] && !disabledNames[s.card.name] && passFacet(s.card.name, s.card.cat)) return;
+    if (protectKeep && s.keep) return;
     releaseKeep(s);
     s.card = null;
     s.el.setAttribute("aria-pressed", "false");
@@ -1770,9 +1773,9 @@ window.__attrSetFacets = function(gender, body, kind){
   applyToggleMap(facetGender, gender, ["f", "m", "x"]);
   applyToggleMap(facetBody, body, ["human", "inhuman"]);
   applyToggleMap(facetKind, kind, ["look", "mind", "bond", "job", "power"]);
-  dropBlocked();
+  var dropped = dropBlocked(true);
   renderDeck(openFormState());
-  fill();
+  if (dropped) fill(true);
 };
 window.__attrSetListFilter = function(query){
   listQuery = String(query || "");
