@@ -21,29 +21,29 @@ uniform vec2 uMotion;
 uniform float uStir;
 uniform float uLevel;
 void main() {
-  vec4 s = texture2D(uPrev, vUv);
-  vec2 vel = s.xy * 2.0 - 1.0;
-  vec2 toFinger = vUv - uPointer;
-  float dist = dot(toFinger, toFinger);
-  float reach = exp(-dist * 70.0);
-  vec2 spin = vec2(-toFinger.y, toFinger.x);
-  vel += uMotion * uStir * 16.0 * reach;
-  vel += spin * uStir * 1.1 * reach;
-  vel *= 0.986;
-  vec2 back = clamp(vUv - vel * 0.042, 0.0, 1.0);
-  vec4 adv = texture2D(uPrev, back);
-  float dyeA = adv.z;
-  float dyeB = adv.w;
-  float pool = smoothstep(uLevel + 0.02, uLevel - 0.03, vUv.y);
-  float empty = pool * (1.0 - smoothstep(0.02, 0.1, dyeA + dyeB));
-  float side = smoothstep(0.46, 0.54, vUv.x);
-  dyeA += empty * (1.0 - side);
-  dyeB += empty * side;
-  float phase = clamp((dyeA - dyeB) * 1.28, -1.0, 1.0);
-  float mag = clamp(dyeA + dyeB, 0.0, 1.0);
-  dyeA = mag * clamp(0.5 + phase * 0.5, 0.0, 1.0);
-  dyeB = mag * clamp(0.5 - phase * 0.5, 0.0, 1.0);
-  gl_FragColor = vec4(clamp(vel, -1.0, 1.0) * 0.5 + 0.5, dyeA, dyeB);
+  vec4 here = texture2D(uPrev, vUv);
+  vec2 vel = here.xy * 2.0 - 1.0;
+  vec2 r = vUv - uPointer;
+  float dist = dot(r, r);
+  float reach = exp(-dist * 52.0);
+  float speed = length(uMotion);
+  vec2 curl = vec2(r.y, -r.x);
+  vel = vel * 0.955 + curl * uStir * speed * 75.0 * reach;
+  float sp = length(vel);
+  if (sp > 0.2) vel *= 0.2 / sp;
+  vec2 back = clamp(vUv - vel * 0.05, 0.0, 1.0);
+  vec2 texel = vec2(1.0 / 96.0);
+  vec2 nearest = clamp((floor(back / texel) + 0.5) * texel, texel * 0.5, 1.0 - texel * 0.5);
+  vec4 blob = texture2D(uPrev, nearest);
+  float a = blob.z;
+  float b = blob.w;
+  float skin = smoothstep(uLevel - 0.06, uLevel, vUv.y);
+  if (a + b < 0.05 && vUv.y < uLevel && skin > 0.55) {
+    float side = step(0.5, vUv.x);
+    a = 1.0 - side;
+    b = side;
+  }
+  gl_FragColor = vec4(clamp(vel, -1.0, 1.0) * 0.5 + 0.5, a, b);
 }
 `;
 
