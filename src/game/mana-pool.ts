@@ -20,27 +20,28 @@ uniform vec2 uPointer;
 uniform vec2 uMotion;
 uniform float uStir;
 uniform float uLevel;
-uniform float uTime;
 void main() {
   vec2 p = vUv - 0.5;
   vec2 tangent = vec2(-p.y, p.x);
   vec4 s = texture2D(uPrev, vUv);
   vec2 vel = s.xy * 2.0 - 1.0;
-  vel += tangent * 0.35;
+  vel += tangent * 0.05;
   vec2 toFinger = vUv - uPointer;
   float dist = dot(toFinger, toFinger);
-  float fall = exp(-dist * 26.0);
+  float fall = exp(-dist * 22.0);
   vec2 spin = vec2(-toFinger.y, toFinger.x);
-  vel += spin * (8.0 + uStir * 36.0) * fall;
-  vel += uMotion * uStir * 14.0 * fall;
-  vel *= 0.972;
-  vec2 back = vUv - vel * 0.018;
-  float dye = texture2D(uPrev, clamp(back, 0.0, 1.0)).z;
-  float pool = smoothstep(uLevel + 0.04, uLevel - 0.08, vUv.y);
-  dye = max(dye * 0.988, pool * 0.22);
-  dye += fall * uStir * 0.55;
-  dye += exp(-dist * 80.0) * 0.15 * (0.5 + 0.5 * sin(uTime * 3.0));
-  gl_FragColor = vec4(clamp(vel, -1.0, 1.0) * 0.5 + 0.5, clamp(dye, 0.0, 1.0), 1.0);
+  vel += spin * uStir * 42.0 * fall;
+  vel += uMotion * uStir * 18.0 * fall;
+  vel *= 0.996;
+  vec2 back = clamp(vUv - vel * 0.03, 0.0, 1.0);
+  vec4 adv = texture2D(uPrev, back);
+  float dyeA = adv.z;
+  float dyeB = adv.w;
+  float pool = smoothstep(uLevel + 0.02, uLevel - 0.04, vUv.y);
+  float empty = pool * (1.0 - smoothstep(0.04, 0.22, dyeA + dyeB));
+  dyeA = dyeA * 0.999 + empty * smoothstep(0.08, -0.08, vUv.x - 0.48);
+  dyeB = dyeB * 0.999 + empty * smoothstep(-0.08, 0.08, vUv.x - 0.52);
+  gl_FragColor = vec4(clamp(vel, -1.0, 1.0) * 0.5 + 0.5, clamp(dyeA, 0.0, 1.0), clamp(dyeB, 0.0, 1.0));
 }
 `;
 
@@ -56,22 +57,21 @@ void main() {
   float radius = length(p);
   vec4 s = texture2D(uState, vUv);
   vec2 vel = s.xy * 2.0 - 1.0;
-  float dye = s.z;
-  float surface = uLevel + vel.x * 0.16 + sin(vUv.x * 17.0 + uTime * 2.4) * 0.018;
-  float liquid = smoothstep(surface + 0.02, surface - 0.045, vUv.y);
-  vec3 deep = vec3(0.22, 0.05, 0.48);
-  vec3 gold = vec3(0.98, 0.78, 0.32);
-  vec3 foam = vec3(1.0, 0.95, 0.78);
-  float stir = clamp(length(vel) * 2.4 + dye, 0.0, 1.0);
-  vec3 col = mix(deep, gold, smoothstep(0.15, 0.85, stir));
-  col = mix(col, foam, smoothstep(0.55, 1.0, stir) * 0.65);
-  float lip = smoothstep(0.045, 0.0, abs(vUv.y - surface));
-  col = mix(col, foam, lip * liquid);
-  col += foam * pow(stir, 2.0) * 0.22;
-  if (uFull > 0.5) col = mix(col, foam, 0.28);
+  float dyeA = s.z;
+  float dyeB = s.w;
+  float surface = uLevel + vel.y * 0.035 + sin(vUv.x * 11.0 + uTime * 1.1) * 0.006;
+  float liquid = smoothstep(surface + 0.012, surface - 0.02, vUv.y);
+  vec3 gold = vec3(0.98, 0.74, 0.28);
+  vec3 violet = vec3(0.42, 0.16, 0.78);
+  float sum = dyeA + dyeB;
+  vec3 liquor = mix(gold, violet, dyeB / max(sum, 0.001));
+  liquor = mix(vec3(0.16, 0.05, 0.28), liquor, clamp(sum, 0.0, 1.0));
+  float lip = smoothstep(0.03, 0.0, abs(vUv.y - surface));
+  liquor = mix(liquor, vec3(1.0, 0.95, 0.82), lip * liquid * 0.65);
+  if (uFull > 0.5) liquor = mix(liquor, vec3(1.0, 0.96, 0.86), 0.18);
   vec3 bg = vec3(0.028, 0.012, 0.055);
   float disc = smoothstep(0.5, 0.47, radius);
-  gl_FragColor = vec4(mix(bg, col, liquid), disc);
+  gl_FragColor = vec4(mix(bg, liquor, liquid), disc);
 }
 `;
 
@@ -130,10 +130,12 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
+      const nx = x / (size - 1);
+      const inPool = y < size * 0.16;
       seed[i] = 128;
       seed[i + 1] = 128;
-      seed[i + 2] = y < size * 0.12 ? 160 : 0;
-      seed[i + 3] = 255;
+      seed[i + 2] = inPool && nx < 0.5 ? 210 : 0;
+      seed[i + 3] = inPool && nx >= 0.5 ? 210 : 0;
     }
   }
   function makeTexture() {
@@ -199,7 +201,6 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
   const simMotion = gl.getUniformLocation(sim, "uMotion");
   const simStir = gl.getUniformLocation(sim, "uStir");
   const simLevel = gl.getUniformLocation(sim, "uLevel");
-  const simTime = gl.getUniformLocation(sim, "uTime");
   const drawLevel = gl.getUniformLocation(draw, "uLevel");
   const drawTime = gl.getUniformLocation(draw, "uTime");
   const drawFull = gl.getUniformLocation(draw, "uFull");
@@ -208,7 +209,8 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     resize();
     const elapsed = (now - started) / 1000;
     const target = options.isFull() ? 1 : options.levelOf();
-    shown += (target - shown) * 0.12;
+    const finishing = options.isFull() && shown < target;
+    shown += (target - shown) * (finishing ? 0.028 : 0.12);
     if (Math.abs(target - shown) < 0.004) shown = target;
     const level = shown;
     const write = 1 - read;
@@ -220,7 +222,6 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     gl.uniform2f(simMotion, pointer.x - pointer.px, pointer.y - pointer.py);
     gl.uniform1f(simStir, pointer.down ? 1 : 0);
     gl.uniform1f(simLevel, level);
-    gl.uniform1f(simTime, elapsed);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     pointer.px = pointer.x;
     pointer.py = pointer.y;

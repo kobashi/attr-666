@@ -181,7 +181,7 @@ function GachaVeil({ kind, pulse }: { kind: ChargeKind; pulse: JobPulse | null }
   fullRef.current = full;
   const level = full ? 1 : pulse?.level ?? levelRef.current;
   levelRef.current = level;
-  const phrase = full ? "充電完了" : pulse?.label || "マナを集めています";
+  const phrase = full ? "完了" : pulse?.label || "マナを集めています";
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || reduce || burst) return;
@@ -1104,12 +1104,12 @@ function Portrait() {
       setPulse(null);
       return;
     }
-    setPulse({ level: 1, label: "充電完了" });
+    setPulse({ level: 1, label: "完了" });
     setCharge(kind === "image" ? "full-image" : "full-text");
-    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 980 : 680));
+    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 2600 : 2100));
     setCharge(kind === "image" ? "burst-image" : "burst-text");
     window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind } }));
-    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 1100 : 820));
+    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 1500 : 1200));
     setCharge(null);
     setRevealAt(Date.now());
   }
