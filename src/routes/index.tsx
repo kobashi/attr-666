@@ -99,7 +99,12 @@ function Home() {
           </p>
         </div>
 
-        <section className="hand" id="hand" aria-label="引いた6枚の属性カード" />
+        <section className="hand" id="hand" aria-label="引いた6枚の属性カード">
+          <button type="button" id="cutPrompt" className="cutPrompt">
+            束を切る
+          </button>
+        </section>
+        <button type="button" id="echo" className="echo" hidden />
 
         <Portrait />
 
@@ -903,6 +908,7 @@ function Portrait() {
   const [style, setStyle] = useState("");
   const [detail, setDetail] = useState<(typeof DETAIL_LEVELS)[number][0]>("usual");
   const [kept, setKept] = useState(0);
+  const [lit, setLit] = useState(false);
 
   useLayoutEffect(() => {
     let sig = "";
@@ -924,6 +930,15 @@ function Portrait() {
     const pressed = document.querySelectorAll('#hand .card[aria-pressed="true"]').length;
     if (pressed) setKept(pressed);
     return () => window.removeEventListener("attr-kept", onKept);
+  }, []);
+
+  useEffect(() => {
+    function onSeal() {
+      setLit(true);
+      window.setTimeout(() => setLit(false), 1100);
+    }
+    window.addEventListener("attr-sealed", onSeal);
+    return () => window.removeEventListener("attr-sealed", onSeal);
   }, []);
 
   useEffect(() => {
@@ -1239,7 +1254,11 @@ function Portrait() {
                   ? "now"
                   : "wait";
           return (
-            <li key={stage.id} className={state} aria-current={state === "now" ? "step" : undefined}>
+            <li
+              key={stage.id}
+              className={state + (lit && state === "now" ? " lit" : "")}
+              aria-current={state === "now" ? "step" : undefined}
+            >
               <span className="mark" aria-hidden="true" />
               <span>{stage.label}</span>
             </li>

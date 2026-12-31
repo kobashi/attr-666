@@ -291,6 +291,9 @@ var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 var slots = [];   // {el, card, keep}
 var draws = 0;
 var busy = false;
+var echoCard = null;
+var echoSlot = -1;
+var opened = false;
 
 function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
 function pad(n){ return ("00" + n).slice(-3); }
@@ -397,8 +400,9 @@ function buildSlots(){
           return;
         }
         var dist = Math.hypot(lastX, lastY) || 1;
+        leaveScent(el, lastX, lastY);
         el.classList.add("settle");
-        el.style.transform = "translate(" + (lastX / dist * 260) + "px," + (lastY / dist * 260) + "px) rotate(" + (lastX * 0.07) + "deg)";
+        el.style.transform = "translate(" + (lastX / dist * 260) + "px," + (lastY / dist * 260) + "px) rotate(" + (lastX * 0.07) + "deg) scale(0.56)";
         el.style.opacity = "0";
         setTimeout(function(){
           el.classList.remove("settle");
@@ -505,7 +509,11 @@ function toggleKeep(slot){
   slot.el.setAttribute("aria-pressed", String(slot.keep));
   paint(slot);
   updateSummary();
-  playKeep(slot.keep);
+  var full = slots.every(function(s){ return s.keep && s.card; });
+  if (slot.keep && full) playSeal(handClashes());
+  else playKeep(slot.keep);
+  applySeal(slot.keep && full);
+  renderEcho();
 }
 
 function redrawOne(slot){
@@ -513,6 +521,7 @@ function redrawOne(slot){
   if (slot.keep) releaseKeep(slot);
   slot.el.setAttribute("aria-pressed", "false");
   var used = slots.filter(function(s){ return s.card; }).map(function(s){ return s.card.id; });
+  var previous = slot.card;
   var fresh = pick(used, 1);
   slot.card = fresh[0] || null;
   if (!slot.card){
@@ -523,6 +532,7 @@ function redrawOne(slot){
   paint(slot);
   slot.el.classList.remove("flipped");
   slot.el.style.animationDelay = "0s";
+  if (previous) setEcho(previous, slots.indexOf(slot));
   arrive(slot, 0);
   draws++;
   setDrawCount();
@@ -530,6 +540,129 @@ function redrawOne(slot){
   if (window.__attrOnDraw) window.__attrOnDraw();
   else window.__attrDrawsPending = (window.__attrDrawsPending || 0) + 1;
   return true;
+}
+
+var CLASH = [
+  ["甘えん坊", "無愛想"],
+  ["熱血", "ダウナー系"],
+  ["素直", "天邪鬼"],
+  ["正直", "嘘つき"],
+  ["慎重", "猪突"],
+  ["几帳面", "大雑把"],
+  ["お人好し", "腹黒"],
+  ["脳天気", "ネガティブ"],
+  ["泣き虫", "戦闘狂"],
+  ["ツンデレ", "クーデレ"],
+  ["ツンデレ", "無感情"],
+  ["肉食", "草食"],
+  ["ドS", "ドM"],
+  ["自由", "規律"],
+  ["理想", "現実"],
+  ["陽キャ", "陰キャ"],
+  ["鋼メンタル", "豆腐メンタル"],
+  ["傲慢", "平穏"]
+];
+function handClashes(){
+  var names = {};
+  slots.forEach(function(s){
+    if (s.keep && s.card) names[s.card.name] = true;
+  });
+  return CLASH.some(function(pair){ return names[pair[0]] && names[pair[1]]; });
+}
+function applySeal(announce){
+  var full = slots.every(function(s){ return s.keep && s.card; });
+  var clash = full && handClashes();
+  document.body.classList.toggle("hand-sealed", full && !clash);
+  document.body.classList.toggle("hand-tense", full && clash);
+  if (announce && full) window.dispatchEvent(new CustomEvent("attr-sealed"));
+}
+function playSeal(clash){
+  whenRunning(function(ctx){
+    var notes = clash ? [523.25, 622.25, 783.99] : [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach(function(freq, i){ chime(ctx, freq, 0.62, 0.05, i * 0.035); });
+  });
+}
+function leaveScent(el, dx, dy){
+  var host = el.parentElement;
+  if (!host || reduced) return;
+  var trail = document.createElement("span");
+  trail.className = "swipeTrail";
+  var angle = Math.atan2(dy, dx) * 180 / Math.PI;
+  trail.style.left = "50%";
+  trail.style.top = "50%";
+  trail.style.transform = "translate(-50%, -50%) rotate(" + angle + "deg)";
+  trail.style.background = "linear-gradient(90deg, transparent, " + (el.style.getPropertyValue("--hue") || "#e3b959") + ", transparent)";
+  host.appendChild(trail);
+  setTimeout(function(){ trail.remove(); }, 460);
+}
+function renderEcho(){
+  var el = document.getElementById("echo");
+  if (!el) return;
+  var open = slots.some(function(s){ return !s.keep; });
+  if (!echoCard || !open){
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.textContent = echoCard.name;
+}
+function setEcho(card, index){
+  echoCard = card;
+  echoSlot = index;
+  renderEcho();
+}
+function restoreEcho(){
+  if (!echoCard || busy) return;
+  var slot = slots[echoSlot];
+  if (!slot || slot.keep) slot = slots.filter(function(s){ return s.card && !s.keep; })[0] || null;
+  if (!slot) return;
+  if (slots.some(function(s){ return s.card && s.card.id === echoCard.id; })){
+    echoCard = null;
+    renderEcho();
+    return;
+  }
+  slot.card = echoCard;
+  echoCard = null;
+  renderEcho();
+  paint(slot);
+  slot.el.classList.remove("flipped");
+  arrive(slot, 0);
+  updateSummary();
+  whenRunning(function(ctx){ chime(ctx, 392, 0.28, 0.05, 0); });
+}
+function dayKey(){
+  var d = new Date();
+  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
+function firstHandOfDay(){
+  try { return window.localStorage.getItem("attr-cut-day") !== dayKey(); }
+  catch (e) { return false; }
+}
+function markHandOfDay(){
+  try { window.localStorage.setItem("attr-cut-day", dayKey()); } catch (e) {}
+}
+function cutDeck(){
+  if (opened || busy) return;
+  opened = true;
+  document.body.classList.remove("hand-awaiting");
+  var long = firstHandOfDay();
+  markHandOfDay();
+  if (!slots.some(function(s){ return s.card; })) draw();
+  else {
+    var before = slots.filter(function(s){ return s.card; }).length;
+    fill();
+    if (slots.filter(function(s){ return s.card; }).length > before){
+      draws++;
+      setDrawCount();
+      if (window.__attrOnDraw) window.__attrOnDraw();
+      else window.__attrDrawsPending = (window.__attrDrawsPending || 0) + 1;
+    }
+  }
+  var full = slots.every(function(s){ return s.keep && s.card; });
+  applySeal(full);
+  requestAnimationFrame(function(){
+    requestAnimationFrame(function(){ dealHand(long); });
+  });
 }
 
 var audioCtx = null;
@@ -586,17 +719,18 @@ function playKeep(on){
 }
 function playThrow(){
   whenRunning(function(ctx){
-    chime(ctx, 523.25, 0.16, 0.07, 0);
-    chime(ctx, 659.25, 0.18, 0.06, 0.06);
-    chime(ctx, 783.99, 0.22, 0.05, 0.12);
+    chime(ctx, 659.25, 0.14, 0.06, 0);
+    chime(ctx, 783.99, 0.16, 0.05, 0.05);
+    chime(ctx, 1046.5, 0.2, 0.045, 0.1);
   });
 }
-function playLand(){
+function playLand(long){
   whenRunning(function(ctx){
-    chime(ctx, 523.25, 0.46, 0.06, 0);
-    chime(ctx, 659.25, 0.5, 0.055, 0.03);
-    chime(ctx, 783.99, 0.54, 0.05, 0.06);
-    chime(ctx, 1046.5, 0.42, 0.035, 0.1);
+    var dur = long ? 0.78 : 0.46;
+    chime(ctx, 523.25, dur, 0.06, 0);
+    chime(ctx, 659.25, dur + 0.04, 0.055, 0.03);
+    chime(ctx, 783.99, dur + 0.08, 0.05, 0.06);
+    chime(ctx, 1046.5, long ? 0.7 : 0.42, long ? 0.04 : 0.035, long ? 0.16 : 0.1);
   });
 }
 function playLandSoon(delay){
@@ -632,18 +766,18 @@ function armDeal(host, order){
   host.classList.remove("dealing");
   return delay;
 }
-function startDeal(host, delay){
+function startDeal(host, delay, long){
   host.classList.add("dealing");
-  setTimeout(playLand, delay * 1000 + 420);
-  setTimeout(function(){ finishDeal(host); }, delay * 1000 + 820);
+  setTimeout(function(){ playLand(!!long); }, delay * 1000 + 420);
+  setTimeout(function(){ finishDeal(host); }, delay * 1000 + (long ? 980 : 820));
 }
 function arrive(slot, order){
   var host = slot.el.parentElement;
   if (!host || !slot.card) return;
   var delay = armDeal(host, order);
-  requestAnimationFrame(function(){ startDeal(host, delay); });
+  requestAnimationFrame(function(){ startDeal(host, delay, false); });
 }
-function dealHand(){
+function dealHand(long){
   var jobs = [];
   slots.forEach(function(slot, i){
     if (!slot.card) return;
@@ -652,7 +786,7 @@ function dealHand(){
     jobs.push({ host: host, delay: armDeal(host, i) });
   });
   requestAnimationFrame(function(){
-    jobs.forEach(function(job){ startDeal(job.host, job.delay); });
+    jobs.forEach(function(job){ startDeal(job.host, job.delay, !!long); });
   });
 }
 
@@ -750,7 +884,7 @@ function restoreHand(){
     placed++;
   });
   if (!placed) return false;
-  fill();
+  updateSummary();
   return true;
 }
 
@@ -1480,8 +1614,10 @@ window.__attrSetCustomOnly = function(on){
 buildSlots();
 updateCounts();
 renderDeck();
-if (!restoreHand()) draw();
-requestAnimationFrame(function(){
-  requestAnimationFrame(dealHand);
-});
+restoreHand();
+document.body.classList.add("hand-awaiting");
+var echoBtn = document.getElementById("echo");
+if (echoBtn) echoBtn.addEventListener("click", restoreEcho);
+var cutBtn = document.getElementById("cutPrompt");
+if (cutBtn) cutBtn.addEventListener("click", cutDeck);
 }

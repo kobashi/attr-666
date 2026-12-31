@@ -303,6 +303,7 @@ button {
   gap: 18px;
   display: grid;
   overflow: visible;
+  position: relative;
 }
 @media (width>=900px) {
   .hand {
@@ -372,12 +373,12 @@ button {
   .hand .slot .card {
     pointer-events: auto;
   }
-  .hand .slot:nth-child(3n + 1),
-  .hand .slot:nth-child(3n + 2),
-  .hand .slot:nth-child(3n),
-  .hand .slot:nth-child(n + 4),
-  .hand .slot:nth-child(5),
-  .hand .slot:nth-child(6) {
+  .hand .slot:nth-of-type(3n + 1),
+  .hand .slot:nth-of-type(3n + 2),
+  .hand .slot:nth-of-type(3n),
+  .hand .slot:nth-of-type(n + 4),
+  .hand .slot:nth-of-type(5),
+  .hand .slot:nth-of-type(6) {
     z-index: auto;
     margin: 0;
   }
@@ -393,6 +394,127 @@ button {
   perspective: 1100px;
   aspect-ratio: 5/7;
   container-type: inline-size;
+  position: relative;
+}
+.swipeTrail {
+  position: absolute;
+  width: 92px;
+  height: 7px;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0.8;
+  animation: trailFade 0.42s ease-out forwards;
+}
+@keyframes trailFade {
+  to { opacity: 0; }
+}
+body.hand-sealed { --pull: 1; }
+body.hand-tense { --pull: -1; }
+body.hand-sealed .hand .slot,
+body.hand-tense .hand .slot {
+  transition: transform 0.45s cubic-bezier(0.22, 0.8, 0.2, 1);
+}
+body.hand-sealed .hand .slot:nth-of-type(1),
+body.hand-tense .hand .slot:nth-of-type(1) {
+  transform: translate(calc(8px * var(--pull)), calc(10px * var(--pull)));
+}
+body.hand-sealed .hand .slot:nth-of-type(2),
+body.hand-tense .hand .slot:nth-of-type(2) {
+  transform: translate(0, calc(10px * var(--pull)));
+}
+body.hand-sealed .hand .slot:nth-of-type(3),
+body.hand-tense .hand .slot:nth-of-type(3) {
+  transform: translate(calc(-8px * var(--pull)), calc(10px * var(--pull)));
+}
+body.hand-sealed .hand .slot:nth-of-type(4),
+body.hand-tense .hand .slot:nth-of-type(4) {
+  transform: translate(calc(8px * var(--pull)), calc(-10px * var(--pull)));
+}
+body.hand-sealed .hand .slot:nth-of-type(5),
+body.hand-tense .hand .slot:nth-of-type(5) {
+  transform: translate(0, calc(-10px * var(--pull)));
+}
+body.hand-sealed .hand .slot:nth-of-type(6),
+body.hand-tense .hand .slot:nth-of-type(6) {
+  transform: translate(calc(-8px * var(--pull)), calc(-10px * var(--pull)));
+}
+@media (width >= 900px) {
+  body.hand-sealed .hand .slot:nth-of-type(1),
+  body.hand-tense .hand .slot:nth-of-type(1) { transform: translate(calc(18px * var(--pull)), 0); }
+  body.hand-sealed .hand .slot:nth-of-type(2),
+  body.hand-tense .hand .slot:nth-of-type(2) { transform: translate(calc(11px * var(--pull)), 0); }
+  body.hand-sealed .hand .slot:nth-of-type(3),
+  body.hand-tense .hand .slot:nth-of-type(3) { transform: translate(calc(4px * var(--pull)), 0); }
+  body.hand-sealed .hand .slot:nth-of-type(4),
+  body.hand-tense .hand .slot:nth-of-type(4) { transform: translate(calc(-4px * var(--pull)), 0); }
+  body.hand-sealed .hand .slot:nth-of-type(5),
+  body.hand-tense .hand .slot:nth-of-type(5) { transform: translate(calc(-11px * var(--pull)), 0); }
+  body.hand-sealed .hand .slot:nth-of-type(6),
+  body.hand-tense .hand .slot:nth-of-type(6) { transform: translate(calc(-18px * var(--pull)), 0); }
+}
+@media (width <= 560px) {
+  body.hand-sealed .hand .slot:nth-of-type(odd),
+  body.hand-tense .hand .slot:nth-of-type(odd) { transform: translate(calc(8px * var(--pull)), 0); }
+  body.hand-sealed .hand .slot:nth-of-type(even),
+  body.hand-tense .hand .slot:nth-of-type(even) { transform: translate(calc(-8px * var(--pull)), 0); }
+}
+@media (width <= 520px) and (orientation: portrait) {
+  body.hand-sealed .hand .slot:nth-of-type(1),
+  body.hand-tense .hand .slot:nth-of-type(1) { transform: translate(calc(8px * var(--pull)), calc(10px * var(--pull))); }
+  body.hand-sealed .hand .slot:nth-of-type(2),
+  body.hand-tense .hand .slot:nth-of-type(2) { transform: translate(0, calc(10px * var(--pull))); }
+  body.hand-sealed .hand .slot:nth-of-type(3),
+  body.hand-tense .hand .slot:nth-of-type(3) { transform: translate(calc(-8px * var(--pull)), calc(10px * var(--pull))); }
+  body.hand-sealed .hand .slot:nth-of-type(4),
+  body.hand-tense .hand .slot:nth-of-type(4) { transform: translate(calc(8px * var(--pull)), calc(-10px * var(--pull))); }
+  body.hand-sealed .hand .slot:nth-of-type(5),
+  body.hand-tense .hand .slot:nth-of-type(5) { transform: translate(0, calc(-10px * var(--pull))); }
+  body.hand-sealed .hand .slot:nth-of-type(6),
+  body.hand-tense .hand .slot:nth-of-type(6) { transform: translate(calc(-8px * var(--pull)), calc(-10px * var(--pull))); }
+}
+body.hand-awaiting .hand .slot {
+  opacity: 0;
+  pointer-events: none;
+}
+.cutPrompt {
+  display: none;
+}
+body.hand-awaiting .cutPrompt {
+  z-index: 4;
+  width: min(148px, 46%);
+  aspect-ratio: 5 / 7;
+  color: #e3b959;
+  letter-spacing: 0.16em;
+  background:
+    repeating-linear-gradient(45deg, #ffffff14 0 2px, transparent 2px 12px),
+    radial-gradient(90% 70% at 50% 42%, var(--back1), var(--back2));
+  border: 1px solid #e3b95999;
+  border-radius: 16px;
+  justify-content: center;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 900;
+  display: flex;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.echo {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--gold) 14%, var(--panel));
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  min-height: 36px;
+  margin: 10px auto 0;
+  padding: 6px 16px;
+  font-size: 13px;
+  font-weight: 800;
+  display: block;
+}
+.echo[hidden] {
+  display: none;
 }
 .card {
   width: 100%;
@@ -1270,7 +1392,8 @@ details[open] summary:after {
   .draw,
   .toast,
   body,
-  .modeBtn {
+  .modeBtn,
+  .hand .slot {
     transition: none;
   }
   .card {
@@ -1346,6 +1469,14 @@ details[open] summary:after {
 .stages .now .mark {
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.stages .now.lit .mark {
+  animation: stageLit 0.9s ease-out;
+}
+@keyframes stageLit {
+  0% { box-shadow: 0 0 0 0 transparent; }
+  40% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 40%, transparent); }
+  100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
 }
 .stages .done {
   color: var(--gold);
