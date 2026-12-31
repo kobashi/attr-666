@@ -243,6 +243,47 @@ function pickFlavorForm(avoid?: FlavorForm): FlavorForm {
   return avoid === "prose" ? "hokku" : "prose";
 }
 
+function formLabel(form: FlavorForm) {
+  const labels: Record<FlavorForm, string> = {
+    prose: "散文",
+    hokku: "俳句",
+    senryu: "川柳",
+    tanka: "短歌",
+    sonnet: "ソネット",
+    zekku: "五言絶句",
+    goose: "マザーグース",
+    rap: "ラップ",
+    riddle: "なぞなぞ",
+    dodoitsu: "都々逸",
+    chant: "唱え",
+    graffiti: "落書き",
+    catch: "キャッチ",
+  };
+  return labels[form];
+}
+
+function patternLabel(pattern: ProsePattern) {
+  const labels: Record<ProsePattern, string> = {
+    question: "疑問",
+    break: "言いさし",
+    rhetoric: "反語",
+    omit: "省略",
+    order: "命令",
+    line: "セリフ",
+  };
+  return labels[pattern];
+}
+
+function briefChoice(form: FlavorForm, pattern: ProsePattern | "", switchedFrom: FlavorForm | "", redo: "" | "same" | "shift", loose: boolean) {
+  const name = formLabel(form);
+  const margin = form === "prose" && pattern ? `余白は${patternLabel(pattern)}です。` : "";
+  if (switchedFrom) return `「${formLabel(switchedFrom)}」が通らなかったので、${name}に切り替えました。${margin}`;
+  if (loose) return `「${name}」に収まりきらなかったので、近い文を残しました。${margin}`;
+  if (redo === "same") return margin ? `同じ型です。${margin}` : "";
+  if (redo === "shift") return `別の型として${name}を選びました。${margin}`;
+  return `型は${name}にしました。${margin}`;
+}
+
 function shortForm(form: FlavorForm) {
   return (
     form === "goose" ||
@@ -654,10 +695,13 @@ async function characterBrief(
   let formHint = hintFor(active);
   let triesOnForm = 0;
   let closest = "";
+  let switchedFrom: FlavorForm | "" = "";
+  let missed = false;
   const deadline = Date.now() + 80_000;
   for (const temperature of [0.7, 0.45, 0.5, 0.3]) {
     if (Date.now() >= deadline) break;
     if (redo !== "same" && active !== "prose" && triesOnForm >= 2) {
+      switchedFrom = active;
       active = "prose";
       prose = assignProse(cards);
       formHint = lines;
@@ -667,25 +711,44 @@ async function characterBrief(
     try {
       const raw = await askBrief(apiKey, briefRequest(formHint, sense, outside, active, prose), temperature);
       const next = keepFlavor(stripPictureNotes(raw));
-      if (!next) continue;
+      if (!next) {
+        missed = true;
+        continue;
+      }
       const shaped = active === "zekku" ? next : normalizeFlavor(next, active);
-      if (!shaped) continue;
+      if (!shaped) {
+        missed = true;
+        continue;
+      }
       if (!closest || shaped.length < closest.length) closest = shaped;
       if (tightFlavor(shaped, active)) {
+        const pattern = active === "prose" ? (prose?.pattern ?? "") : "";
         return {
           text: active === "zekku" ? normalizeZekku(shaped) : shaped,
           form: active,
-          pattern: active === "prose" ? (prose?.pattern ?? "") : "",
+          pattern,
+          choice: briefChoice(active, pattern, switchedFrom, redo, false).trim(),
         };
       }
+      missed = true;
     } catch {
-      continue;
+      missed = true;
     }
   }
+  const pattern = active === "prose" ? (prose?.pattern ?? heldPattern) : "";
+  if (!closest) {
+    return {
+      text: fallbackBrief(),
+      form: redo === "same" && heldForm ? heldForm : "prose",
+      pattern: "",
+      choice: "文が形にならなかったので、余韻の一文にしました。",
+    };
+  }
   return {
-    text: closest || fallbackBrief(),
+    text: closest,
     form: redo === "same" && heldForm ? heldForm : active,
-    pattern: active === "prose" ? (prose?.pattern ?? heldPattern) : "",
+    pattern,
+    choice: briefChoice(redo === "same" && heldForm ? heldForm : active, pattern, switchedFrom, redo, missed).trim(),
   };
 }
 
@@ -695,7 +758,8 @@ function sceneRequest(lines: string, brief: string, sense: string, previous = ""
     READING_RULE,
     "フレーバーがすでに掘った心情は、繰り返すな。言い換えもするな。残った属性を、場と物として見せろ。",
     "フレーバーの文を繰り返すな。同じ比喩の言い換えもするな。フレーバーが触れなかった側面を書け。",
-    "3文。キャラのすぐ周りにある場所、光か時間、手の届く物を書け。心情の説明は足すな。",
+    "3文。キャラのすぐ周りにある場所、光、手の届く物を書け。心情の説明は足すな。",
+    sceneLightCue(`${lines}\n${brief}`),
     "6つの属性のうち、フレーバーが使わなかった見た目、場所、小物は、単語を並べずに情景へ残せ。",
     "性格は場の空気に滲ませてよい。口調、方言、一人称で本文を書くな。母親や子どもや職業や年齢には変えるな。",
     PLAIN_PROSE,
@@ -719,23 +783,35 @@ function sceneRequest(lines: string, brief: string, sense: string, previous = ""
 
 function fallbackScene(cards: CardIn[]) {
   const hint = cards.map((card) => card.name).join(" ");
-  return `場所は${pickFitted(PLACES, hint)}。各属性の見える要素はキャラの周りに残す。背景は控えめで、引きの風景にはしない。`;
+  const place = pickFitted(PLACES, hint);
+  return {
+    scene: `場所は${place}。光は${roll(PRACTICAL_LIGHTS)}。各属性の見える要素はキャラの周りに残す。背景は控えめで、引きの風景にはしない。`,
+    place,
+  };
 }
 
 async function sceneNote(apiKey: string, cards: CardIn[], brief: string, previous = "", redo: "" | "same" | "shift" = "") {
   const lines = cardLines(cards);
   const deadline = Date.now() + 40_000;
+  let missed = false;
   for (const temperature of [0.5, 0.2]) {
     if (Date.now() >= deadline) break;
     try {
       const raw = await askBrief(apiKey, sceneRequest(lines, brief, writerLine(cards, "picture"), previous, redo), temperature);
       const next = keepBrief(stripPictureNotes(raw), cards);
-      if (next) return reviewScene(apiKey, cards, brief, next, redo);
+      if (next) {
+        return {
+          scene: await reviewScene(apiKey, cards, brief, next, redo),
+          choice: missed ? "一度目の状況が通らなかったので、作り直しました。" : "",
+        };
+      }
     } catch {
-      continue;
+      /* 次の温度で作り直す */
     }
+    missed = true;
   }
-  return fallbackScene(cards);
+  const made = fallbackScene(cards);
+  return { scene: made.scene, choice: `状況が作れなかったので、場所は${made.place}にしました。` };
 }
 
 function sceneReviewRequest(lines: string, brief: string, scene: string, sense: string, redo: "" | "same" | "shift" = "") {
@@ -753,6 +829,7 @@ function sceneReviewRequest(lines: string, brief: string, scene: string, sense: 
         ? "下書きの新しい場を保て。前の場へ戻すな。"
         : "",
     "手と足の形は崩すな。靴は脱げていてよい。全身のポーズは書くな。立っている、座っている、寝ている、とは書かない。",
+    "光が窓の差し込みだけなら、その場のランプ、モニター、ステージライト、看板、画面、炎、計器のどれかに替えろ。発光体が既にあれば残し、窓を足すな。",
     "3文のまま。漏れがなければ下書きをそのまま返せ。前置きと注釈は書くな。",
     sense,
     `フレーバー。繰り返すな: ${brief}`,
@@ -838,7 +915,7 @@ export const writeCharacterText = createServerFn({ method: "POST" })
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
     const made = await characterBrief(apiKey, data.cards, data.redo, data.form, data.pattern);
-    return { ok: true as const, brief: made.text, form: made.form, pattern: made.pattern };
+    return { ok: true as const, brief: made.text, form: made.form, pattern: made.pattern, choice: made.choice };
   });
 
 export const writeSceneNote = createServerFn({ method: "POST" })
@@ -857,7 +934,7 @@ export const writeSceneNote = createServerFn({ method: "POST" })
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
     const scene = await sceneNote(apiKey, data.cards, data.brief, data.previous, data.redo);
-    return { ok: true as const, scene };
+    return { ok: true as const, scene: scene.scene, choice: scene.choice };
   });
 
 function poseRequest(
@@ -899,17 +976,25 @@ async function poseLine(
   const lines = cardLines(cards);
   const hint = `${brief}\n${scene}\n${lines}`;
   const deadline = Date.now() + 40_000;
+  let missed = false;
   for (const temperature of [0.7, 0.4]) {
     if (Date.now() >= deadline) break;
     try {
       const raw = await askBrief(apiKey, poseRequest(lines, brief, scene, previous, writerLine(cards, "picture"), redo), temperature);
       const next = keepBrief(stripPictureNotes(raw), cards);
-      if (next) return reviewPose(apiKey, cards, brief, scene, next, redo);
+      if (next) {
+        return {
+          pose: await reviewPose(apiKey, cards, brief, scene, next, redo),
+          choice: missed ? "一度目のポーズが通らなかったので、作り直しました。" : "",
+        };
+      }
     } catch {
-      continue;
+      /* 次の温度で作り直す */
     }
+    missed = true;
   }
-  return fallbackPose(hint, previous, redo);
+  const pose = fallbackPose(hint, previous, redo);
+  return { pose, choice: `ポーズが作れなかったので、「${pose.replace(/。$/, "")}」にしました。` };
 }
 
 function poseReviewRequest(
@@ -986,8 +1071,8 @@ export const writePose = createServerFn({ method: "POST" })
     if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
-    const pose = await poseLine(apiKey, data.cards, data.brief, data.scene, data.previous, data.redo);
-    return { ok: true as const, pose, skipped: false as const };
+    const made = await poseLine(apiKey, data.cards, data.brief, data.scene, data.previous, data.redo);
+    return { ok: true as const, pose: made.pose, skipped: false as const, choice: made.choice };
   });
 
 function widerThanWaist(cards: CardIn[]) {
@@ -1114,38 +1199,81 @@ const OPEN_CLOTHES = [
   "a wrap skirt and a tee",
   "a fleece and cargo pants",
 ];
+const PRACTICAL_LIGHTS = [
+  "手元のデスクライト",
+  "天井のペンダント",
+  "スタンドランプ",
+  "モニターの光",
+  "テレビの光",
+  "ステージのスポット",
+  "足元のフットライト",
+  "ネオンの看板",
+  "自販機の明かり",
+  "スマホの画面",
+  "計器のランプ",
+  "LEDの線",
+  "ランタン",
+  "キャンドル",
+  "鏡台の電球",
+  "水槽の照明",
+  "蛍光灯",
+  "たき火",
+];
+
+function sceneLightCue(text: string) {
+  if (/窓|昼|朝日|陽光|晴天|太陽/.test(text)) return "属性が昼や窓を言っている。その光を使ってよい。顔は読める明るさにしろ。";
+  const keyed: [RegExp, string][] = [
+    [/モニター|画面|キーボード|端末|パソコン|配信/, "モニターの光"],
+    [/舞台|ライブ|アイドル|ネタ|歌い手|演劇/, "ステージのスポット"],
+    [/自販機/, "自販機の明かり"],
+    [/楽屋|メイク/, "鏡台の電球"],
+    [/キッチン|台所|夜食/, "冷蔵庫の明かり"],
+    [/コックピット|操縦|車内|電車/, "計器のランプ"],
+    [/キャンプ|焚き|焚火/, "たき火"],
+    [/水槽|水族館/, "水槽の照明"],
+    [/神社|ろうそく|占い|儀式/, "キャンドル"],
+  ];
+  const hit = keyed.find(([pattern]) => pattern.test(text));
+  const pick = hit?.[1] ?? roll(PRACTICAL_LIGHTS);
+  return `室内の光を窓明かりにしない。候補は${pick}。場に合わなければランプ、モニター、ステージライト、看板、画面、炎、計器など別の発光体にしろ。光源はキャラの近くに置き、顔が読める明るさにしろ。光は一句で書け。`;
+}
+
 const OPEN_LIGHTS = [
-  "flat overcast daylight",
-  "hard noon sun",
-  "fluorescent indoor light",
-  "dusk with no rim-light glamour",
-  "one practical lamp",
-  "cold morning light",
-  "sparse street light",
-  "cloudy backlight",
-  "shade under an awning",
-  "striped light through blinds",
-  "monitor glow in an otherwise dim room",
-  "fog with no clear light direction",
-  "rain-filtered daylight",
+  "one desk lamp close to the face",
+  "a pendant lamp overhead",
+  "a floor lamp beside them",
+  "monitor glow as the key light, face still readable",
+  "a television lighting the room",
+  "a stage spotlight, one source",
+  "footlights from a low stage",
+  "a neon sign as the key light",
+  "a vending machine lighting them",
+  "a phone screen held near the face",
+  "instrument lamps in a cockpit or dashboard",
+  "a thin LED strip along a shelf",
+  "a lantern at hand height",
+  "one candle, with enough fill to read the face",
+  "vanity bulbs around a mirror",
+  "aquarium light from one side",
+  "a fluorescent sign, not a window",
+  "a small fire or stove flame",
+  "fluorescent ceiling tubes",
   "orange sodium street light",
-  "blue hour, not full night",
-  "bounced light from a pale wall, no key light",
-  "light only from an open doorway behind them",
-  "light reflected off wet pavement",
+  "sparse street light",
 ];
 
 const BRIGHT_LIGHTS = [
-  "hard noon sun, the scene fully lit",
-  "clear morning sunlight",
-  "bright overcast, shadows open and colors saturated",
-  "even light in a bright room",
-  "daylight filling the room from a large window",
-  "open shade outdoors, bright enough that colors stay clear",
-  "high-key daylight against a pale background",
-  "sunny backlight with enough fill that the face stays bright",
-  "a clean even light, bright and simple",
-  "warm afternoon sun, still bright",
+  "a bright desk lamp, the face fully lit",
+  "a pendant lamp, even and bright",
+  "a ring light or vanity bulbs, clean and bright",
+  "a lit monitor plus a warm lamp, both bright enough to read the face",
+  "stage wash, bright and even, not a dark club",
+  "a bright sign or vending machine lighting the person",
+  "overhead practicals, even and bright, no window",
+  "a lantern or work light close by, colors clear",
+  "hard noon sun, only if they are outdoors",
+  "clear morning sunlight outdoors",
+  "bright overcast outdoors, shadows open",
 ];
 const POSES: Fitted[] = [
   { line: "standing with weight on one leg and the other foot lifted", keys: ["片足", "立ち方"] },
@@ -1222,7 +1350,7 @@ const OPEN_GAZES = [
   "eyes closed, head upright",
   "looking at a distant point at eye height, not the floor",
   "a direct calm stare",
-  "looking toward a window at eye level",
+  "looking toward a nearby lamp or screen at eye level",
 ];
 const OPEN_FACES = [
   "a plain face, not an idol face",
@@ -1446,7 +1574,7 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
       : `Pose. Not a default standing or chair pose unless it is the only fit: ${pickFitted(POSES, hint)}.`;
   const namedFace = faceCards(cards);
   const lines = [];
-  if (!holdDirection) lines.push(`Light, unless the situation already gives one: ${roll(bright ? BRIGHT_LIGHTS : OPEN_LIGHTS)}.`);
+  if (!holdDirection) lines.push(`Light. If the situation names a lamp, monitor, stage light, sign, screen, flame, or other glowing object, use that as the key light. Do not replace it with window daylight. If it names none: ${roll(bright ? BRIGHT_LIGHTS : OPEN_LIGHTS)}.`);
   lines.push(poseCue);
   if (namedFace.length) {
     lines.push(`Do not override these eyes or makeup: ${namedFace.map((card) => card.name).join(", ")}.`);
@@ -1927,8 +2055,9 @@ export const drawPortrait = createServerFn({ method: "POST" })
         redrawNote = "Same direction. Keep the person, palette, costume, light, and pose idea.";
       }
 
+      let freshDraw = false;
       brief = data.brief ? stripUnsafeBrief(stripBriefChrome(data.brief)) : (await characterBrief(apiKey, data.cards)).text;
-      scene = data.scene ? stripUnsafeBrief(stripBriefChrome(data.scene)) : await sceneNote(apiKey, data.cards, brief);
+      scene = data.scene ? stripUnsafeBrief(stripBriefChrome(data.scene)) : (await sceneNote(apiKey, data.cards, brief)).scene;
       if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
       const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";
       negative = unbanAsked(data.cards, negative);
@@ -1970,6 +2099,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
         });
         if (editUrl && res && res.status === 400) {
           delete imageBody.image;
+          freshDraw = true;
           res = await fetch("https://api.x.ai/v1/images/generations", {
             method: "POST",
             headers: {
@@ -2006,7 +2136,16 @@ export const drawPortrait = createServerFn({ method: "POST" })
       const shareable = await stashImage(context.userId, url);
       await addPortraitUse(data.clientId);
       done = true;
-      return { ok: true as const, url, shareable, prompt, brief, scene, negative: data.redraw === "shift" || data.redraw === "motifs" ? negative : undefined };
+      return {
+        ok: true as const,
+        url,
+        shareable,
+        prompt,
+        brief,
+        scene,
+        choice: freshDraw ? "元の絵を参考にできなかったので、新しく描きました。" : "",
+        negative: data.redraw === "shift" || data.redraw === "motifs" ? negative : undefined,
+      };
     } catch (e) {
       const message = e instanceof Error && e.message ? e.message : "絵を出せませんでした。もう一度どうぞ。";
       return { ok: false as const, error: message, ...(prompt ? { prompt, brief, scene } : {}) };
