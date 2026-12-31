@@ -9,7 +9,7 @@ import { addPortraitUse } from "@/lib/usage.functions";
 
 type Side = "omote" | "ura" | "chaotic";
 type Mode = "omote" | "ura" | "chaotic" | "mix";
-type CardIn = { name: string; cat: string; side: Side };
+type CardIn = { name: string; cat: string; side: Side; note?: string; noted?: boolean };
 
 const SIDES: Side[] = ["omote", "ura", "chaotic"];
 const MODES: Mode[] = ["omote", "ura", "chaotic", "mix"];
@@ -791,8 +791,9 @@ function sixCards(input: { cards?: CardIn[] }) {
     const name = clean(String(card?.name ?? ""), 20);
     const cat = clean(String(card?.cat ?? ""), 16);
     const side = SIDES.includes(card?.side) ? card.side : null;
+    const note = clean(String(card?.note ?? ""), 80);
     if (!name || !cat || !side) throw new Error("手札が揃っていません");
-    return { name, cat, side };
+    return { name, cat, side, note, noted: card?.noted === true };
   });
 }
 

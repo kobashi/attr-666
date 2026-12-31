@@ -970,6 +970,12 @@ export function glossFor(name: string, cat = "") {
   return specific?.note ?? NOTE.get(name) ?? "";
 }
 
+export function noteFor(card: { name: string; cat: string; note?: string; noted?: boolean }) {
+  if (card.noted) return (card.note ?? "").trim();
+  const specific = SENSES.find((sense) => sense.name === card.name && sense.cat === card.cat);
+  return specific?.note ?? NOTE.get(card.name) ?? "";
+}
+
 export function senseHits(cards: { name: string; cat: string }[]): PictureReading[] {
   const seen = new Set<string>();
   const hits: PictureReading[] = [];
@@ -1012,25 +1018,25 @@ export function traitLine(cards: { name: string; cat: string }[]) {
   return `次は気質・口調・ミームです。その語の字義どおりの人物にしてはならない。続柄、職業、年齢、種族、衣装、道具、相方、子どもを足すな: ${names.join("、")}。`;
 }
 
-export function drawBrief(cards: { name: string; cat: string }[]) {
+export function drawBrief(cards: { name: string; cat: string; note?: string; noted?: boolean }[]) {
   return cards
     .map((card) => {
-      const specific = SENSES.find((sense) => sense.name === card.name && sense.cat === card.cat);
-      const note = specific?.note ?? NOTE.get(card.name);
-      if (TRAIT_CATS.has(card.cat)) return `${card.name}は${note ?? "気質。字義の人物や物にしない"}`;
+      const note = noteFor(card);
+      if (TRAIT_CATS.has(card.cat)) return `${card.name}は${note || "気質。字義の人物や物にしない"}`;
       return note ? `${card.name}は${note}` : card.name;
     })
     .join("。");
 }
 
-export function pictureNotes(cards: { name: string; cat: string }[]): PictureReading[] {
+export function pictureNotes(cards: { name: string; cat: string; note?: string; noted?: boolean }[]): PictureReading[] {
   const seen = new Set<string>();
   const notes: PictureReading[] = [];
   for (const card of cards) {
-    const specific = SENSES.find((sense) => sense.name === card.name && sense.cat === card.cat);
-    const note = specific?.note ?? NOTE.get(card.name);
+    const note = noteFor(card);
     if (!note) continue;
-    const term = specific ? `${card.name}（${card.cat}）` : card.name;
+    const term = card.noted || SENSES.some((sense) => sense.name === card.name && sense.cat === card.cat)
+      ? `${card.name}（${card.cat}）`
+      : card.name;
     if (seen.has(term)) continue;
     seen.add(term);
     notes.push({ term, note });
@@ -1038,7 +1044,7 @@ export function pictureNotes(cards: { name: string; cat: string }[]): PictureRea
   return notes;
 }
 
-export function writerLine(cards: { name: string; cat: string }[], role: "voice" | "picture" = "voice") {
+export function writerLine(cards: { name: string; cat: string; note?: string; noted?: boolean }[], role: "voice" | "picture" = "voice") {
   const hits = pictureNotes(cards);
   const trait = traitLine(cards);
   if (!hits.length && !trait) return "";
@@ -1050,7 +1056,7 @@ export function writerLine(cards: { name: string; cat: string }[], role: "voice"
   return [gloss, trait].filter(Boolean).join("\n");
 }
 
-export function pictureLine(cards: { name: string; cat: string }[]) {
+export function pictureLine(cards: { name: string; cat: string; note?: string; noted?: boolean }[]) {
   const hits = pictureNotes(cards);
   const trait = traitLine(cards);
   if (!hits.length && !trait) return "";

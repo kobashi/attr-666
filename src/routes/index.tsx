@@ -168,6 +168,8 @@ function readHand() {
       name: slot.querySelector(".attr")?.textContent?.trim() ?? "",
       cat: slot.querySelector(".cat")?.textContent?.trim() ?? "",
       side,
+      note: card?.getAttribute("data-note") ?? "",
+      noted: card?.getAttribute("data-noted") === "1",
     };
   });
   return { mode, cards };

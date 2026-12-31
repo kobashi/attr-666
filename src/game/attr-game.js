@@ -201,6 +201,35 @@ SIDES.forEach(function(side){
 /* User-added keywords. Shared ones come from the server; this browser keeps a copy. */
 var CUSTOM_KEY = "300shu-xing-kadogemu:custom-keywords:v1";
 var CUSTOM_MAX_LEN = 20;
+var NOTE_MAX = 80;
+var GLOSS_KEY = "attr-gloss-v1";
+function cleanNote(value){
+  return String(value || "").replace(/[\u0000-\u001f]/g, "").trim().replace(/\s+/g, " ").slice(0, NOTE_MAX);
+}
+function glossKey(name, cat){ return name + "\0" + cat; }
+function loadGlossNotes(){
+  var map = {};
+  try {
+    var parsed = JSON.parse(window.localStorage.getItem(GLOSS_KEY) || "{}");
+    if (!parsed || typeof parsed !== "object") return map;
+    Object.keys(parsed).forEach(function(key){
+      if (typeof parsed[key] !== "string") return;
+      map[key] = cleanNote(parsed[key]);
+    });
+  } catch (e) {}
+  return map;
+}
+var glossNotes = loadGlossNotes();
+function saveGlossNotes(){
+  try { window.localStorage.setItem(GLOSS_KEY, JSON.stringify(glossNotes)); } catch (e) {}
+}
+function hasGlossOverride(name, cat){
+  return Object.prototype.hasOwnProperty.call(glossNotes, glossKey(name, cat));
+}
+function shownGloss(name, cat){
+  if (hasGlossOverride(name, cat)) return glossNotes[glossKey(name, cat)];
+  return glossFor(name, cat) || "";
+}
 function makeCustomCard(name, cat, side){
   var ci = CAT_INDEX[side][cat];
   var hues = SIDE_HUES[side];
@@ -237,6 +266,8 @@ function loadCustomCards(){
       var card = makeCustomCard(name, row.cat, side);
       card.shared = row.shared === true;
       card.mine = row.mine !== false;
+      card.note = cleanNote(row.note);
+      if (card.note && !hasGlossOverride(name, row.cat)) glossNotes[glossKey(name, row.cat)] = card.note;
       pool[side].push(card);
     });
   });
@@ -248,7 +279,9 @@ function saveCustomCards(){
     var saved = {};
     SIDES.forEach(function(side){
       saved[side] = customCards[side].map(function(c){
-        return { name: c.name, cat: c.cat, shared: !!c.shared, mine: c.mine !== false };
+        var key = glossKey(c.name, c.cat);
+        var note = hasGlossOverride(c.name, c.cat) ? glossNotes[key] : cleanNote(c.note);
+        return { name: c.name, cat: c.cat, shared: !!c.shared, mine: c.mine !== false, note: note };
       });
     });
     window.localStorage.setItem(CUSTOM_KEY, JSON.stringify(saved));
@@ -310,11 +343,47 @@ function buildSlots(){
   var pop = document.createElement("div");
   pop.className = "glossPop";
   pop.hidden = true;
-  pop.innerHTML = '<p class="glossTerm"></p><p class="glossCat"></p><p class="glossBody"></p>';
+  pop.innerHTML = '<p class="glossTerm"></p><p class="glossCat"></p><p class="glossBody"></p><textarea class="glossEdit" hidden maxlength="80" aria-label="補足"></textarea><p class="glossHint">ダブルタップで直す</p>';
   document.body.appendChild(pop);
   var glossOpen = false;
+  var glossCard = null;
+  var glossTaps = 0;
+  var glossTimer = 0;
+  var glossEdit = pop.querySelector(".glossEdit");
+  function commitGloss(){
+    if (!glossCard || !pop.classList.contains("editing")) return;
+    var text = cleanNote(glossEdit.value);
+    var key = glossKey(glossCard.name, glossCard.cat);
+    glossNotes[key] = text;
+    saveGlossNotes();
+    if (glossCard.custom){
+      glossCard.note = text;
+      saveCustomCards();
+    }
+    slots.forEach(function(s){
+      if (s.card && s.card.name === glossCard.name && s.card.cat === glossCard.cat) paint(s);
+    });
+    pop.classList.remove("editing");
+    glossEdit.hidden = true;
+    pop.querySelector(".glossBody").hidden = false;
+    pop.querySelector(".glossHint").hidden = false;
+  }
+  function beginGlossEdit(){
+    if (!glossCard) return;
+    pop.classList.add("editing");
+    pop.querySelector(".glossBody").hidden = true;
+    pop.querySelector(".glossHint").hidden = true;
+    glossEdit.hidden = false;
+    glossEdit.value = shownGloss(glossCard.name, glossCard.cat);
+    glossEdit.focus();
+    var height = pop.offsetHeight;
+    var top = parseFloat(pop.style.top) || 0;
+    if (top + height > window.innerHeight - 12) pop.style.top = Math.max(12, window.innerHeight - height - 12) + "px";
+  }
   function hideGloss(){
+    commitGloss();
     glossOpen = false;
+    glossCard = null;
     pop.hidden = true;
     veil.hidden = true;
   }
@@ -323,7 +392,14 @@ function buildSlots(){
     if (!c) return;
     pop.querySelector(".glossTerm").textContent = c.name;
     pop.querySelector(".glossCat").textContent = c.cat;
-    pop.querySelector(".glossBody").textContent = glossFor(c.name, c.cat) || "補足はありません。";
+    var body = pop.querySelector(".glossBody");
+    var text = shownGloss(c.name, c.cat);
+    body.hidden = false;
+    body.textContent = text || "補足はありません。";
+    pop.querySelector(".glossHint").hidden = false;
+    glossEdit.hidden = true;
+    pop.classList.remove("editing");
+    glossCard = c;
     var width = Math.min(320, window.innerWidth - 24);
     pop.style.width = width + "px";
     veil.hidden = false;
@@ -342,7 +418,31 @@ function buildSlots(){
     hideGloss();
   }
   veil.addEventListener("pointerdown", dismissGloss);
-  pop.addEventListener("pointerdown", dismissGloss);
+  pop.addEventListener("pointerdown", function(e){
+    if (pop.classList.contains("editing")){
+      e.stopPropagation();
+      return;
+    }
+    glossTaps++;
+    clearTimeout(glossTimer);
+    if (glossTaps >= 2){
+      glossTaps = 0;
+      e.preventDefault();
+      e.stopPropagation();
+      beginGlossEdit();
+      return;
+    }
+    glossTimer = setTimeout(function(){
+      glossTaps = 0;
+      hideGloss();
+    }, 320);
+  });
+  glossEdit.addEventListener("keydown", function(e){
+    if (e.key === "Enter"){
+      e.preventDefault();
+      hideGloss();
+    }
+  });
   document.addEventListener("pointerdown", function(e){
     if (!glossOpen || pop.hidden) return;
     if (pop.contains(e.target)) return;
@@ -834,6 +934,14 @@ function paint(slot){
   var num = slot.el.querySelector(".no");
   if (num) num.textContent = c.custom ? "追加" : "";
   fitCat(slot.el);
+  var noted = hasGlossOverride(c.name, c.cat);
+  if (noted){
+    slot.el.dataset.note = glossNotes[glossKey(c.name, c.cat)];
+    slot.el.dataset.noted = "1";
+  } else {
+    delete slot.el.dataset.note;
+    delete slot.el.dataset.noted;
+  }
   slot.el.setAttribute("aria-label", c.name + "（" + c.cat + "）" + (slot.keep ? "、キープ中。長押しで補足" : "。タップでキープ、スワイプで引き直し、長押しで補足"));
 }
 function fitCat(card){
@@ -980,10 +1088,12 @@ function openFormState(){
   var form = document.querySelector(".addForm:not([hidden])");
   if (!form) return null;
   var input = form.querySelector("input");
+  var note = form.querySelector("textarea");
   var msg = form.querySelector(".addMsg");
   return {
     openKey: form.dataset.key,
     inputValue: input ? input.value : "",
+    noteValue: note ? note.value : "",
     message: msg ? msg.textContent : "",
     ok: msg ? msg.classList.contains("ok") : false
   };
@@ -1003,7 +1113,9 @@ function setFormMessage(form, text, ok){
 }
 function submitCustom(form, side, cat){
   var input = form.querySelector("input");
+  var noteInput = form.querySelector("textarea");
   var name = input.value.trim().replace(/\s+/g, " ");
+  var note = cleanNote(noteInput ? noteInput.value : "");
   if (!name){
     setFormMessage(form, "キーワードを入力してください。", false);
     input.focus();
@@ -1019,12 +1131,17 @@ function submitCustom(form, side, cat){
     input.select();
     return;
   }
-  customCards[side].push(makeCustomCard(name, cat, side));
+  var card = makeCustomCard(name, cat, side);
+  card.note = note;
+  if (note) glossNotes[glossKey(name, cat)] = note;
+  customCards[side].push(card);
   var saved = saveCustomCards();
+  if (note) saveGlossNotes();
   refreshPools();
   renderDeck({
     openKey: formKey(side, cat),
     inputValue: "",
+    noteValue: "",
     message: "「" + name + "」を追加しました。ドローの対象になります。" +
       (saved ? "" : "（保存できなかったため、この画面を閉じると消えます）"),
     ok: true,
@@ -1053,6 +1170,8 @@ function deleteCustom(side, name){
     return;
   }
   var state = openFormState();
+  if (card) delete glossNotes[glossKey(card.name, card.cat)];
+  saveGlossNotes();
   customCards[side] = customCards[side].filter(function(c){ return c.name !== name; });
   saveCustomCards();
   refreshPools();
@@ -1399,6 +1518,11 @@ function appendDeck(deck, data, side, opts){
     input.placeholder = "新しいキーワードを入力";
     input.setAttribute("aria-label", "カテゴリ「" + cat + "」に追加するキーワード");
     input.autocomplete = "off";
+    var note = document.createElement("textarea");
+    note.maxLength = NOTE_MAX;
+    note.rows = 2;
+    note.placeholder = "補足。なくてもよい";
+    note.setAttribute("aria-label", "「" + cat + "」に追加する言葉の補足");
     var submit = document.createElement("button");
     submit.type = "submit";
     submit.className = "addSubmit";
@@ -1407,6 +1531,7 @@ function appendDeck(deck, data, side, opts){
     msg.className = "addMsg";
     msg.setAttribute("aria-live", "polite");
     form.appendChild(input);
+    form.appendChild(note);
     form.appendChild(submit);
     form.appendChild(msg);
     form.addEventListener("submit", function(ev){
@@ -1429,6 +1554,7 @@ function appendDeck(deck, data, side, opts){
       addBtn.setAttribute("aria-expanded", "true");
       addBtn.textContent = "−閉じる";
       input.value = opts.inputValue || "";
+      note.value = opts.noteValue || "";
       if (opts.message) setFormMessage(form, opts.message, opts.ok);
       if (opts.focusInput) setTimeout(function(){ input.focus(); }, 0);
     }

@@ -1296,7 +1296,25 @@ details[open] summary:after {
   color: var(--muted);
   font-size: 13.5px;
 }
-.addForm input:focus {
+.addForm textarea {
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  min-width: 0;
+  min-height: 64px;
+  color: var(--ink);
+  font: inherit;
+  border-radius: 12px;
+  flex: 1 0 100%;
+  padding: 10px 14px;
+  font-size: 16px;
+  font-weight: 700;
+  resize: none;
+}
+.addForm textarea::placeholder {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.addForm textarea:focus {
   outline: 3px solid var(--accent);
   outline-offset: 1px;
   border-color: var(--accent);
@@ -1391,6 +1409,31 @@ details[open] summary:after {
   font-size: 15px;
   font-weight: 700;
   line-height: 1.7;
+}
+.glossPop .glossHint {
+  margin: 8px 0 0;
+  color: var(--card-sub);
+  font-size: 11px;
+  font-weight: 800;
+}
+.glossPop .glossEdit {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.6;
+  padding: 8px 10px;
+  resize: none;
+}
+.glossPop .glossEdit[hidden] {
+  display: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .card,
