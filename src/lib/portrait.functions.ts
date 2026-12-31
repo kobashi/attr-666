@@ -1281,6 +1281,121 @@ const BRIGHT_RENDERS = [
   "gekiga ink in a well-lit scene, not cute",
 ];
 
+function colorLock(names: string) {
+  if (/白軍服|白コート|白シャツ|白装束|白ロリ/.test(names)) return " Keep the named white.";
+  if (/黒礼服|黒コート|黒ワンピ|黒ドレス|黒ロリ|全身黒/.test(names)) return " Keep the named black.";
+  if (/赤ドレス/.test(names)) return " Keep the named red.";
+  return "";
+}
+
+function costumeVariant(cards: CardIn[]) {
+  const names = cards.map((card) => card.name).join("\n");
+  const fields: { hit: boolean; lines: string[] }[] = [
+    {
+      hit: /ゴスロリ|ロリータ|クラロリ|姫ロリ|和ロリ|黒ロリ|白ロリ|パンクロリ|カジュアルロリ|ミリロリ|甘ロリ|和ゴス/.test(names),
+      lines: [
+        "Stay in the named lolita or gothic subtype. Use quieter trim than the famous version. Do not turn it into a school uniform or a real military uniform.",
+        "Stay in the named subtype. Change the cloth to stripes, checks, or a small geometry. Do not switch subtype.",
+        "Stay in the named subtype. Redesign one part, such as the sleeve or the headpiece, and keep the skirt shape of that subtype.",
+      ],
+    },
+    {
+      hit: /魔法少女衣装|変身ヒロイン|戦隊スーツ|ヒーローコスチューム|仮面ヒーロー|プラグスーツ|パワードスーツ|パイロットスーツ|アイドル衣装|魔女ローブ|バニー|キャットスーツ|レオタード/.test(names),
+      lines: [
+        "The named costume keeps its silhouette, but not the single most famous color scheme.",
+        "The named costume keeps its silhouette and uses a custom color block.",
+        "The named costume keeps its silhouette and looks field-used, not newly unwrapped.",
+        "The named costume keeps its silhouette, with one redesigned piece such as the collar, belt, or boots.",
+      ],
+    },
+    {
+      hit: /軍服|白軍服|戦闘服|将校コート|制帽|軍医/.test(names),
+      lines: [
+        "Military clothing as a field uniform, not the parade dress. Keep the same garment family.",
+        "Military clothing cut like a game costume: panels and belts, not a real-world regulation uniform. Keep the same garment family.",
+        "The named military piece worn out of regulation: collar open, one insignia absent, one civilian layer underneath.",
+        "Military clothing in a non-default color blocking that still reads as a uniform. Keep the same garment family.",
+      ],
+    },
+    {
+      hit: /女騎士|聖騎士|暗黒騎士|重騎士|魔法騎士|修道騎士|騎士|鎧/.test(names),
+      lines: [
+        "The named armor, plain and functional, not ceremonial.",
+        "The named armor as a game design: one asymmetric plate. Keep the named alignment and weight.",
+        "The named armor, field-repaired, with cloth visible under one plate.",
+        "The named armor, ceremonial for that alignment only. Do not swap holy, dark, and heavy.",
+      ],
+    },
+    {
+      hit: /制服|セーラー服|学ラン|ブレザー|(?:^|\n)JK(?:\n|$)/.test(names),
+      lines: [
+        "The named school uniform, regulation, but not the single most drawn sailor or gakuran.",
+        "The named school uniform, worn a little loose. Do not turn it into casual clothes.",
+        "The named school uniform as a fictional academy design. Same garment family, not a real school.",
+        "The named school uniform with one customized piece, such as the collar, ribbon, or hem.",
+      ],
+    },
+    {
+      hit: /体操着|ジャージ|スク水|競泳|ブルマ|チア|水着|ビキニ|ラッシュガード/.test(names),
+      lines: [
+        "The named sports garment, standard cut, in a non-default color. Do not make the cut more revealing.",
+        "The named sports garment as a club version. Same garment.",
+        "The named sports garment as a game costume of that same garment. Do not change the garment type.",
+        "The named sports garment with a different trim only. Do not make the cut more revealing.",
+      ],
+    },
+    {
+      hit: /修道服|神父服|巫女装束|袈裟|司祭衣|白装束/.test(names),
+      lines: [
+        "The named religious garment, orthodox and simple.",
+        "The named religious garment, travel-worn.",
+        "The named religious garment in another order's color. Same garment.",
+        "The named religious garment with almost no metal ornament.",
+      ],
+    },
+    {
+      hit: /和服|着物|浴衣|袴|道着|着物コート|袴スカート/.test(names),
+      lines: [
+        "The named Japanese garment, formal.",
+        "The named Japanese garment, everyday, with a small geometric pattern rather than a large floral one.",
+        "The named Japanese garment with a slightly modern cut. Do not turn it into a Western dress.",
+        "The named Japanese garment, a stage version of the same garment.",
+      ],
+    },
+    {
+      hit: /白衣|ナース|エプロン|戦闘メイド|メイド|ウェイトレス/.test(names),
+      lines: [
+        "The named work clothes, practical, not a costume poster.",
+        "The named work clothes styled as that job's costume, still that job.",
+        "The named work clothes after a shift, slightly worn.",
+        "The named work clothes in one non-default color. Same job.",
+      ],
+    },
+    {
+      hit: /ドレス|ウェディング|スーツ|礼服|喪服|舞台衣装|チャイナドレス/.test(names),
+      lines: [
+        "The named formal garment, classic cut, little ornament.",
+        "The named formal garment in a current fashion cut. Same garment.",
+        "The named formal garment with one unusual tailoring choice, such as the lapel or the hem.",
+        "The named formal garment in a non-default color blocking. Same garment.",
+      ],
+    },
+    {
+      hit: /サイバー|テックウェア|ネオンライン|LEDマスク|飛行帽|真鍮ゴーグル/.test(names),
+      lines: [
+        "The named tech or steam clothing, a clean product design.",
+        "The named tech or steam clothing, worn and scavenged.",
+        "The named tech or steam clothing with one handmade modification. Keep the same materials.",
+      ],
+    },
+  ];
+  const field = fields.find((item) => item.hit);
+  if (!field) return "";
+  const locked = colorLock(names);
+  const pool = locked ? field.lines.filter((line) => !/color block|another order's color|non-default color/.test(line)) : field.lines;
+  return roll(pool) + locked;
+}
+
 function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, brief: string, pose: string, holdDirection = false, detail = "usual", safeCloth = false) {
   const poseCue = pose
     ? `Pose. Draw this body pose. Do not replace it with standing or sitting: ${pose}`
@@ -1308,7 +1423,10 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
     clothExtra = cloth.extra;
   } else if (!holdDirection && detail !== "plain" && oddFashion(cards)) lines.push(oddClothLine());
   else if (!holdDirection && detail !== "plain" && eccentricNamed(cards)) {
-    lines.push("The keyword already names a fashion. Keep that look eccentric and specific. Do not collapse it into a plain T-shirt or a normal neat outfit.");
+    lines.push("The keyword already names a street or scene fashion. Keep that exact scene, and change the cut or the layering. Do not collapse it into a school uniform, a military uniform, or a plain T-shirt.");
+  } else if (!holdDirection && aboutCostume(cards)) {
+    const variant = costumeVariant(cards);
+    if (variant) lines.push(variant);
   }
   if (!style && !holdDirection) lines.push(`Medium: ${roll(bright ? BRIGHT_RENDERS : OPEN_RENDERS)}.`);
   return { text: lines.join("\n"), extra: clothExtra };
