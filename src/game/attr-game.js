@@ -282,13 +282,10 @@ var cards = [];
 syncPool();
 
 var handEl = document.getElementById("hand");
-var comboEl = document.getElementById("combo");
-var metaEl = document.getElementById("comboMeta");
 var drawBtn = document.getElementById("drawBtn");
 var toastEl = document.getElementById("toast");
 var totalCountEl = document.getElementById("totalCount");
 var catCountEl = document.getElementById("catCount");
-var summaryLabelEl = document.getElementById("summaryLabel");
 var deckSummaryEl = document.getElementById("deckSummary");
 var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -713,17 +710,6 @@ function pick(excludeIds, count){
 }
 
 function updateSummary(){
-  var parts = slots.map(function(s){
-    if (!s.card) return "？";
-    var sideClass = { omote: "side-omote", ura: "side-ura", chaotic: "side-chaotic" }[s.card.side];
-    var tag = s.card.custom ? '<span class="tag tagCustom">追加</span>' : "";
-    return '<span class="name ' + sideClass + '" style="--hue:' + s.card.hue + '">' + esc(s.card.name) + "</span>" + tag;
-  });
-  comboEl.innerHTML = parts.join('<span class="sep">×</span>');
-  var kept = slots.filter(function(s){ return s.keep; }).length;
-  var cats = [];
-  slots.forEach(function(s){ if (s.card && cats.indexOf(s.card.cat) === -1) cats.push(s.card.cat); });
-  metaEl.textContent = cats.join(" ／ ") + (kept ? "　・　" + kept + "枚キープ中" : "");
   saveHand();
   window.dispatchEvent(new CustomEvent("attr-kept", { detail: { count: slots.filter(function(s){ return s.keep && s.card; }).length } }));
 }
@@ -819,7 +805,6 @@ function updateCounts(){
   var added = customCountForMode();
   totalCountEl.textContent = base + (added ? "＋追加" + added : "");
   catCountEl.textContent = on.reduce(function(sum, side){ return sum + DECKS[side].length; }, 0);
-  summaryLabelEl.textContent = "組み合わせ";
 }
 function refreshPools(){
   CARDS = computePools();

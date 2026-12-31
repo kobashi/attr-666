@@ -101,14 +101,6 @@ function Home() {
 
         <section className="hand" id="hand" aria-label="引いた6枚の属性カード" />
 
-        <section className="summary" aria-live="polite">
-          <div className="label" id="summaryLabel">
-            組み合わせ
-          </div>
-          <div className="combo" id="combo" />
-          <div className="meta" id="comboMeta" />
-        </section>
-
         <Portrait />
 
         <details id="deckDetails">
@@ -1248,7 +1240,6 @@ function Portrait() {
         }
       >
         <div className="stageBlock">
-          <p className="stepLabel">文章</p>
           {brief ? <p className="stageText">{brief}</p> : null}
           {brief ? (
             <div className="redoPair" aria-label="文章の作り直し">
@@ -1268,18 +1259,12 @@ function Portrait() {
           {near("briefSame")}
           {near("briefShift")}
           {brief ? (
-            <>
-              <label className="styleField">
-                <span>投稿文</span>
-                <textarea className="promptView" readOnly value={postText(briefNames, brief)} aria-label="Xに投稿する文章" />
-              </label>
-              <div className="portraitActions">
-                <button className="ghost" type="button" disabled={busy} onClick={postWriting}>
-                  Xに文章を投稿
-                </button>
-                {near("postText")}
-              </div>
-            </>
+            <div className="portraitActions">
+              <button className="ghost" type="button" disabled={busy} onClick={postWriting}>
+                Xに文章を投稿
+              </button>
+              {near("postText")}
+            </div>
           ) : null}
         </div>
         {brief ? (
