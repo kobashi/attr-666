@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as MaintainRouteImport } from './routes/maintain'
 import { Route as PostRouteImport } from './routes/post'
 import { Route as ApiPortraitRouteImport } from './routes/api/portrait'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -23,6 +24,11 @@ const IndexRoute = IndexRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MaintainRoute = MaintainRouteImport.update({
+  id: '/maintain',
+  path: '/maintain',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PostRoute = PostRouteImport.update({
@@ -44,6 +50,7 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/maintain': typeof MaintainRoute
   '/post': typeof PostRoute
   '/api/portrait': typeof ApiPortraitRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -51,6 +58,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/maintain': typeof MaintainRoute
   '/post': typeof PostRoute
   '/api/portrait': typeof ApiPortraitRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -59,21 +67,31 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/maintain': typeof MaintainRoute
   '/post': typeof PostRoute
   '/api/portrait': typeof ApiPortraitRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/post' | '/api/portrait' | '/api/auth/$'
+  fullPaths:
+    '/' | '/login' | '/maintain' | '/post' | '/api/portrait' | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/post' | '/api/portrait' | '/api/auth/$'
-  id: '__root__' | '/' | '/login' | '/post' | '/api/portrait' | '/api/auth/$'
+  to: '/' | '/login' | '/maintain' | '/post' | '/api/portrait' | '/api/auth/$'
+  id:
+    | '__root__'
+    | '/'
+    | '/login'
+    | '/maintain'
+    | '/post'
+    | '/api/portrait'
+    | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
+  MaintainRoute: typeof MaintainRoute
   PostRoute: typeof PostRoute
   ApiPortraitRoute: typeof ApiPortraitRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -93,6 +111,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/maintain': {
+      id: '/maintain'
+      path: '/maintain'
+      fullPath: '/maintain'
+      preLoaderRoute: typeof MaintainRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/post': {
@@ -122,6 +147,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
+  MaintainRoute: MaintainRoute,
   PostRoute: PostRoute,
   ApiPortraitRoute: ApiPortraitRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

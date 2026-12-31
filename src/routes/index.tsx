@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { GROK_PROVIDERS, getBearerToken, signIn } from "@/lib/auth/client";
 import { SignInGate, SignedIn, UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
@@ -152,6 +152,9 @@ function Who() {
     <div className="who">
       <SignedIn>
         <UserButton />
+        <Link to="/maintain" className="maintainLink">
+          メンテ
+        </Link>
       </SignedIn>
     </div>
   );

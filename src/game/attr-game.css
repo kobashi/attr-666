@@ -1871,3 +1871,57 @@ details[open] summary:after {
   margin: 0;
 }
 
+
+.maintainLink {
+  align-self: center;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  margin-left: 8px;
+}
+.maintain {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px 16px 48px;
+}
+.maintain h1 {
+  margin: 0 0 12px;
+  font-size: 22px;
+}
+.maintainBack {
+  margin: 0 0 8px;
+}
+.maintainBack a {
+  color: var(--muted);
+  font-weight: 800;
+}
+.ugcList {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ugcList button {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.ugcList button.on {
+  border-color: var(--gold);
+}
+.ugcList b,
+.ugcList span {
+  display: block;
+}
+.ugcList span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 2px;
+}
