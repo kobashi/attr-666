@@ -139,7 +139,7 @@ function InkText({ text, scene }: { text: string; scene?: boolean }) {
   return (
     <p className={"stageText reveal" + (scene ? " scene" : "")}>
       {inkParts(text).map((part, index) => (
-        <span key={`${index}-${part}`} className="inkLine" style={{ animationDelay: `${Math.min(index, 8) * 0.08}s` }}>
+        <span key={`${index}-${part}`} className="inkLine" style={{ animationDelay: `${Math.min(index, 8) * 0.14}s` }}>
           {part}
         </span>
       ))}
@@ -189,9 +189,6 @@ function GachaVeil({ kind }: { kind: ChargeKind }) {
     >
       {burst ? null : (
         <>
-          <span className="sparks" aria-hidden="true">
-            <i /><i /><i /><i /><i /><i /><i /><i />
-          </span>
           {ripples.map((ripple) => (
             <span key={ripple.id} className="manaRipple" style={{ left: ripple.x, top: ripple.y }} />
           ))}
@@ -200,12 +197,21 @@ function GachaVeil({ kind }: { kind: ChargeKind }) {
               <i className="sealRing a" />
               <i className="sealRing b" />
               <i className="sealRing c" />
+              <span className="sparks">
+                <i style={{ ["--a" as string]: "0deg" }} />
+                <i style={{ ["--a" as string]: "45deg" }} />
+                <i style={{ ["--a" as string]: "90deg" }} />
+                <i style={{ ["--a" as string]: "135deg" }} />
+                <i style={{ ["--a" as string]: "180deg" }} />
+                <i style={{ ["--a" as string]: "225deg" }} />
+                <i style={{ ["--a" as string]: "270deg" }} />
+                <i style={{ ["--a" as string]: "315deg" }} />
+              </span>
               <span className="manaWell" style={{ ["--pour" as string]: full ? "1" : String(pour) }}>
                 <span className="manaFill" />
               </span>
             </span>
             <p>{full ? "充電完了" : pouring ? "マナを注いでいます" : steps[step]}</p>
-            {full ? null : <p className="manaHint">触れるとマナが増えます</p>}
           </span>
         </>
       )}
@@ -1004,6 +1010,7 @@ function Portrait() {
   const [kept, setKept] = useState(0);
   const [lit, setLit] = useState(false);
   const [charge, setCharge] = useState<null | ChargeKind>(null);
+  const [revealAt, setRevealAt] = useState(0);
 
   useLayoutEffect(() => {
     let sig = "";
@@ -1091,12 +1098,24 @@ function Portrait() {
       return;
     }
     setCharge(kind === "image" ? "full-image" : "full-text");
-    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 720 : 460));
+    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 980 : 680));
     setCharge(kind === "image" ? "burst-image" : "burst-text");
     window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind } }));
-    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 620 : 320));
+    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 1100 : 820));
     setCharge(null);
+    setRevealAt(Date.now());
   }
+
+  useEffect(() => {
+    if (!revealAt) return;
+    const frame = window.requestAnimationFrame(() => {
+      const nodes = document.querySelectorAll(".portrait .develop.reveal, .portrait .stageText.reveal");
+      const el = nodes[nodes.length - 1];
+      if (!el) return;
+      el.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [revealAt, brief, scene, pose, url]);
 
   function splash(
     at: NonNullable<typeof errorAt>,
