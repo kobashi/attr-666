@@ -601,15 +601,42 @@ function renderEcho(){
   var open = slots.some(function(s){ return !s.keep; });
   if (!echoCard || !open){
     el.hidden = true;
-    return;
+  } else {
+    el.hidden = false;
+    el.textContent = echoCard.name;
   }
-  el.hidden = false;
-  el.textContent = echoCard.name;
+  markEcho();
+}
+function markEcho(){
+  var nodes = document.querySelectorAll("#deck .chip");
+  for (var i = 0; i < nodes.length; i++){
+    var chip = nodes[i];
+    var on = echoCard && chip.dataset.name === echoCard.name && chip.dataset.cat === echoCard.cat && chip.dataset.side === echoCard.side;
+    chip.classList.toggle("is-echo", !!on);
+  }
 }
 function setEcho(card, index){
   echoCard = card;
   echoSlot = index;
   renderEcho();
+}
+function armEcho(name, cat, side){
+  var card = cards.find(function(c){ return c.name === name && c.cat === cat && c.side === side; });
+  if (!card){
+    toast("この言葉はいまセットできません");
+    return;
+  }
+  if (slots.some(function(s){ return s.card && s.card.id === card.id; })){
+    toast("その言葉は手札にあります");
+    return;
+  }
+  var index = echoSlot;
+  if (!(index >= 0 && slots[index] && !slots[index].keep)){
+    var open = slots.filter(function(s){ return !s.keep; })[0];
+    index = open ? slots.indexOf(open) : 0;
+  }
+  setEcho(card, index);
+  toast(name + "を引き直しにセットしました");
 }
 function restoreEcho(){
   if (!echoCard || busy) return;
@@ -1171,10 +1198,14 @@ window.__attrSetDeckSort = function(next, counts, minuses){
   renderDeck(openFormState());
 };
 
-function termChip(name, custom){
+function termChip(name, cat, side, custom){
   var chip = document.createElement("span");
   chip.className = "chip" + (custom ? " customChip" : "") + (disabledNames[name] ? " is-off" : "");
+  chip.dataset.name = name;
+  chip.dataset.cat = cat;
+  chip.dataset.side = side;
   chip.dataset.count = String(keepCounts[name] || 0);
+  if (echoCard && echoCard.name === name && echoCard.cat === cat && echoCard.side === side) chip.classList.add("is-echo");
   if (custom){
     var badge = document.createElement("span");
     badge.className = "addBadge";
@@ -1187,8 +1218,23 @@ function termChip(name, custom){
   toggle.textContent = name;
   var off = !!disabledNames[name];
   toggle.setAttribute("aria-pressed", String(off));
-  toggle.setAttribute("aria-label", name + (off ? "、無効。タップで有効に戻す" : "、有効。タップで無効にする"));
-  toggle.addEventListener("click", function(){ toggleTerm(name); });
+  toggle.setAttribute("aria-label", name + (off ? "、無効。タップで有効に戻す" : "、有効。タップで無効にする") + "。ダブルタップで引き直しにセット");
+  var taps = 0;
+  var tapTimer = 0;
+  toggle.addEventListener("click", function(e){
+    e.preventDefault();
+    taps++;
+    clearTimeout(tapTimer);
+    if (taps >= 2){
+      taps = 0;
+      armEcho(name, cat, side);
+      return;
+    }
+    tapTimer = setTimeout(function(){
+      taps = 0;
+      toggleTerm(name);
+    }, 320);
+  });
   chip.appendChild(toggle);
   var count = keepCounts[name] || 0;
   if (deckSort === "keep" && count){
@@ -1321,10 +1367,10 @@ function appendDeck(deck, data, side, opts){
     var chips = document.createElement("div");
     chips.className = "chips";
     names.forEach(function(n){
-      chips.appendChild(termChip(n, false));
+      chips.appendChild(termChip(n, cat, side, false));
     });
     customHere.forEach(function(c){
-      var chip = termChip(c.name, true);
+      var chip = termChip(c.name, cat, side, true);
       if (c.mine !== false){
         var del = document.createElement("button");
         del.type = "button";
