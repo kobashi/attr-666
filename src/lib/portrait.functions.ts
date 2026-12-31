@@ -1354,12 +1354,12 @@ function costumeVariant(cards: CardIn[]) {
       ],
     },
     {
-      hit: /和服|着物|浴衣|袴|道着|着物コート|袴スカート/.test(names),
+      hit: /漢服|韓服|アオザイ|サリー|レヘンガ|クルタ|キルト|ディアンドル|ポンチョ|サラファン|カフタン|ダシキ|ケバヤ|デール|琉装|甚平|作務衣|唐装|和服|着物|浴衣|袴|道着|着物コート|袴スカート|浴衣ドレス|チャイナドレス|紋付|羽織|舞妓|花魁/.test(names),
       lines: [
-        "The named Japanese garment, formal.",
-        "The named Japanese garment, everyday, with a small geometric pattern rather than a large floral one.",
-        "The named Japanese garment with a slightly modern cut. Do not turn it into a Western dress.",
-        "The named Japanese garment, a stage version of the same garment.",
+        "The named traditional garment, in its formal cut. Do not replace it with a kimono, a qipao, or a Western dress unless that is the named garment.",
+        "The named traditional garment, everyday cloth of that same culture. Do not switch cultures.",
+        "The named traditional garment, one historical or regional cut of that same garment. Do not mix in another culture's costume.",
+        "The named traditional garment, one contemporary change such as the sleeve or the length. The garment and the culture stay.",
       ],
     },
     {
@@ -1372,7 +1372,7 @@ function costumeVariant(cards: CardIn[]) {
       ],
     },
     {
-      hit: /ドレス|ウェディング|スーツ|礼服|喪服|舞台衣装|チャイナドレス/.test(names),
+      hit: /ドレス|ウェディング|スーツ|礼服|喪服|舞台衣装/.test(names),
       lines: [
         "The named formal garment, classic cut, little ornament.",
         "The named formal garment in a current fashion cut. Same garment.",
