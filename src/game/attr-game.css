@@ -1444,6 +1444,7 @@ details[open] summary:after {
   .hand .slot,
   .stageText.reveal,
   .inkLine,
+  .inkGlyph,
   .portrait img.reveal,
   .develop.reveal::after,
   .manaFill,
@@ -1456,8 +1457,11 @@ details[open] summary:after {
     transition: none;
     animation: none;
   }
-  .inkLine {
+  .inkLine,
+  .inkGlyph {
     opacity: 1;
+    filter: none;
+    text-shadow: none;
   }
   .gachaVeil.burst::before {
     opacity: 0;
@@ -1686,6 +1690,20 @@ details[open] summary:after {
 }
 .inkLine {
   display: block;
+}
+.inkGlyph {
+  display: inline;
+  opacity: 0.16;
+  filter: brightness(0.45);
+  animation: glyphLight 0.34s ease-out forwards;
+}
+@keyframes glyphLight {
+  0% { opacity: 0.14; filter: brightness(0.4); text-shadow: none; }
+  38% { opacity: 1; filter: brightness(2.5); text-shadow: 0 0 10px #fff4cc, 0 0 16px #e3b959; }
+  100% { opacity: 1; filter: none; text-shadow: none; }
+}
+[data-reveal] {
+  scroll-margin-top: 18px;
 }
 .portrait img.reveal,
 .develop img {

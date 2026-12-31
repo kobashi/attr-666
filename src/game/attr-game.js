@@ -1894,6 +1894,16 @@ function playReveal(image){
     chime(ctx, image ? 1975.53 : 1567.98, 0.4, 0.08, 0.16 + notes.length * 0.09);
   });
 }
+var glyphGate = 0;
+window.addEventListener("attr-glyph", function(e){
+  whenRunning(function(ctx){
+    var now = ctx.currentTime;
+    if (now < glyphGate) return;
+    glyphGate = now + 0.02;
+    var i = (e.detail && e.detail.i) || 0;
+    chime(ctx, 740 + (i % 5) * 48, 0.05, 0.05, 0);
+  });
+});
 window.addEventListener("attr-reveal", function(e){
   var kind = e.detail && e.detail.kind;
   if (kind === "start-image") playCharge(true);

@@ -129,30 +129,47 @@ function Home() {
 
 type ChargeKind = "text" | "image" | "full-text" | "full-image" | "burst-text" | "burst-image";
 
-function inkParts(text: string) {
-  const rows = text.split(/\n+/).map((row) => row.trim()).filter(Boolean);
-  const parts = rows.flatMap((row) => {
-    const bits = row.split(/(?<=。)/).map((bit) => bit.trim()).filter(Boolean);
-    return bits.length ? bits : [row];
-  });
-  return parts.length ? parts : [text];
-}
-
 function InkText({ text, scene }: { text: string; scene?: boolean }) {
   const reduce = useReducedMotion();
+  const glyphs = Array.from(text);
+  const count = glyphs.filter((ch) => ch.trim()).length || 1;
+  const step = Math.min(0.11, Math.max(0.014, 1.8 / count));
+  useEffect(() => {
+    if (reduce) return;
+    const glyphs = Array.from(text);
+    const count = glyphs.filter((ch) => ch.trim()).length || 1;
+    const step = Math.min(0.11, Math.max(0.014, 1.8 / count));
+    let seen = 0;
+    const timers = glyphs.flatMap((ch) => {
+      if (!ch.trim()) return [];
+      const index = seen;
+      seen += 1;
+      return [
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent("attr-glyph", { detail: { i: index, count } }));
+        }, index * step * 1000),
+      ];
+    });
+    return () => timers.forEach((id) => window.clearTimeout(id));
+  }, [text, reduce]);
+  let seen = 0;
   return (
     <p className={"stageText reveal" + (scene ? " scene" : "")}>
-      {inkParts(text).map((part, index) => (
-        <motion.span
-          key={`${index}-${part}`}
-          className="inkLine"
-          initial={reduce ? false : { opacity: 0, y: 18, filter: "blur(8px) brightness(2.4)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px) brightness(1)" }}
-          transition={{ duration: 0.9, delay: reduce ? 0 : Math.min(index, 8) * 0.14, ease: [0.16, 0.8, 0.24, 1] }}
-        >
-          {part}
-        </motion.span>
-      ))}
+      {glyphs.map((ch, index) => {
+        if (ch === "\n") return <br key={index} />;
+        if (!ch.trim()) return <span key={index}>{ch}</span>;
+        const delay = seen * step;
+        seen += 1;
+        return (
+          <span
+            key={index}
+            className="inkGlyph"
+            style={reduce ? undefined : { animationDelay: `${delay}s` }}
+          >
+            {ch}
+          </span>
+        );
+      })}
     </p>
   );
 }
@@ -1014,7 +1031,7 @@ function Portrait() {
   const [lit, setLit] = useState(false);
   const [charge, setCharge] = useState<null | ChargeKind>(null);
   const [pulse, setPulse] = useState<JobPulse | null>(null);
-  const [revealAt, setRevealAt] = useState(0);
+  const [reveal, setReveal] = useState<{ at: number; target: string } | null>(null);
 
   useLayoutEffect(() => {
     let sig = "";
@@ -1098,32 +1115,36 @@ function Portrait() {
     setPulse(null);
     window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind: "stop" } }));
   }
-  async function gachaOpen(kind: "text" | "image") {
-    if (calmMotion()) {
+  async function gachaOpen(kind: "text" | "image", target: string) {
+    if (!calmMotion()) {
+      setPulse({ level: 1, label: "完了" });
+      setCharge(kind === "image" ? "full-image" : "full-text");
+      await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 2600 : 2100));
+      setCharge(kind === "image" ? "burst-image" : "burst-text");
+      window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind } }));
+      await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 1500 : 1200));
+      setCharge(null);
+    } else {
       setCharge(null);
       setPulse(null);
-      return;
     }
-    setPulse({ level: 1, label: "完了" });
-    setCharge(kind === "image" ? "full-image" : "full-text");
-    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 2600 : 2100));
-    setCharge(kind === "image" ? "burst-image" : "burst-text");
-    window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind } }));
-    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 1500 : 1200));
-    setCharge(null);
-    setRevealAt(Date.now());
+    setReveal({ at: Date.now(), target });
   }
 
   useEffect(() => {
-    if (!revealAt) return;
-    const frame = window.requestAnimationFrame(() => {
-      const nodes = document.querySelectorAll(".portrait .develop.reveal, .portrait .stageText.reveal");
-      const el = nodes[nodes.length - 1];
-      if (!el) return;
-      el.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "center" });
+    if (!reveal) return;
+    let second = 0;
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() => {
+        const el = document.querySelector(`[data-reveal="${reveal.target}"]`);
+        el?.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "start" });
+      });
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [revealAt, brief, scene, pose, url]);
+    return () => {
+      window.cancelAnimationFrame(first);
+      window.cancelAnimationFrame(second);
+    };
+  }, [reveal, brief, scene, pose, url]);
 
   function splash(
     at: NonNullable<typeof errorAt>,
@@ -1193,7 +1214,7 @@ function Portrait() {
         splash(slot, reasonFrom(res) || "文章を作れませんでした。もう一度どうぞ。");
         return;
       }
-      await gachaOpen("text");
+      await gachaOpen("text", "brief");
       setBrief(res.brief);
       setBriefForm(res.form ?? "");
       setBriefPattern(res.pattern ?? "");
@@ -1237,7 +1258,7 @@ function Portrait() {
         splash(slot, reasonFrom(res) || "状況を作れませんでした。もう一度どうぞ。");
         return;
       }
-      await gachaOpen("text");
+      await gachaOpen("text", "scene");
       setScene(res.scene);
       setPose(null);
     } catch (e) {
@@ -1272,7 +1293,7 @@ function Portrait() {
         return;
       }
       if (res.skipped) gachaStop();
-      else await gachaOpen("text");
+      else await gachaOpen("text", "pose");
       setPose(res.skipped ? null : res.pose);
     } catch (e) {
       gachaStop();
@@ -1354,7 +1375,7 @@ function Portrait() {
         if (res.prompt) setPrompt(res.prompt);
         window.dispatchEvent(new CustomEvent("attr-usage"));
       } else {
-        await gachaOpen("image");
+        await gachaOpen("image", "image");
         setUrl(res.url ?? null);
         setPrompt(res.prompt ?? null);
         setDrawn(source);
@@ -1463,7 +1484,7 @@ function Portrait() {
           </div>
         }
       >
-        <div className="stageBlock">
+        <div className="stageBlock" data-reveal="brief">
           {brief ? <InkText key={brief} text={brief} /> : null}
           {brief ? (
             <div className="redoPair" aria-label="文章の作り直し">
@@ -1492,7 +1513,7 @@ function Portrait() {
           ) : null}
         </div>
         {brief ? (
-          <div className="stageBlock">
+          <div className="stageBlock" data-reveal="scene">
             {scene ? <InkText key={scene} text={scene} scene /> : null}
             {scene ? (
               <div className="redoPair" aria-label="状況の作り直し">
@@ -1514,7 +1535,7 @@ function Portrait() {
           </div>
         ) : null}
         {brief && scene && poseNeeded ? (
-          <div className="stageBlock">
+          <div className="stageBlock" data-reveal="pose">
             {pose ? <InkText key={pose} text={pose} scene /> : null}
             {pose ? (
               <div className="redoPair" aria-label="ポーズの作り直し">
@@ -1595,7 +1616,11 @@ function Portrait() {
             {near("draw")}
           </>
         ) : null}
-        {url ? <RevealedImage key={url} url={url} /> : null}
+        {url ? (
+          <div data-reveal="image">
+            <RevealedImage key={url} url={url} />
+          </div>
+        ) : null}
         {prompt ? (
           <details className="negBox">
             <summary>使ったプロンプト</summary>
