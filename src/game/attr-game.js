@@ -364,59 +364,103 @@ function buildSlots(){
       var startY = 0;
       var pid = null;
       var held = false;
-      var swiped = false;
       var moved = false;
+      var armed = false;
+      var lastX = 0;
+      var lastY = 0;
       var timer = 0;
+      var SWIPE = 78;
       function current(){ return slots[idx]; }
+      function track(el, dx, dy){
+        var dist = Math.hypot(dx, dy);
+        var t = Math.min(dist / SWIPE, 1);
+        el.classList.add("dragging");
+        el.parentElement.classList.add("lifting");
+        el.style.transform = "translate(" + dx + "px," + dy + "px) rotate(" + (dx * 0.045) + "deg)";
+        el.style.opacity = String(1 - t * 0.62);
+        armed = dist >= SWIPE;
+        el.classList.toggle("armed", armed);
+      }
+      function releaseDrag(el, commit, done){
+        el.classList.remove("dragging", "armed");
+        if (!commit || reduced){
+          el.classList.add("settle");
+          el.style.transform = "";
+          el.style.opacity = "";
+          el.parentElement.classList.remove("lifting");
+          setTimeout(function(){ el.classList.remove("settle"); }, 280);
+          if (commit && done) done();
+          return;
+        }
+        var dist = Math.hypot(lastX, lastY) || 1;
+        el.classList.add("settle");
+        el.style.transform = "translate(" + (lastX / dist * 260) + "px," + (lastY / dist * 260) + "px) rotate(" + (lastX * 0.07) + "deg)";
+        el.style.opacity = "0";
+        setTimeout(function(){
+          el.classList.remove("settle");
+          el.style.transform = "";
+          el.style.opacity = "";
+          el.parentElement.classList.remove("lifting");
+          if (done) done();
+        }, 160);
+      }
       btn.addEventListener("pointerdown", function(e){
         if (e.button != null && e.button !== 0) return;
         if (glossOpen){
           hideGloss();
           return;
         }
-        if (busy || !current().card) return;
+        if (busy || !current().card || btn.classList.contains("settle")) return;
         startX = e.clientX;
         startY = e.clientY;
+        lastX = 0;
+        lastY = 0;
         pid = e.pointerId;
         held = false;
-        swiped = false;
         moved = false;
+        armed = false;
         try { btn.setPointerCapture(e.pointerId); } catch (err) {}
         clearTimeout(timer);
         timer = setTimeout(function(){
-          if (pid == null) return;
+          if (pid == null || moved) return;
           held = true;
           showGloss(current());
         }, 520);
       });
       btn.addEventListener("pointermove", function(e){
-        if (pid !== e.pointerId) return;
+        if (pid !== e.pointerId || held) return;
         var dx = e.clientX - startX;
         var dy = e.clientY - startY;
-        if (Math.abs(dx) > 12 || Math.abs(dy) > 12){
+        if (Math.hypot(dx, dy) > 10){
           moved = true;
           clearTimeout(timer);
+          if (e.cancelable) e.preventDefault();
+          lastX = dx;
+          lastY = dy;
+          track(btn, dx, dy);
         }
-        if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.15) swiped = true;
-      });
+      }, { passive: false });
       btn.addEventListener("pointerup", function(e){
         if (pid !== e.pointerId) return;
         clearTimeout(timer);
         pid = null;
         if (held) return;
-        if (swiped){
-          if (redrawOne(current())) playSwipe();
+        if (moved){
+          releaseDrag(btn, armed, function(){
+            if (redrawOne(current())) playSwipe();
+          });
           return;
         }
-        if (moved || busy || !current().card) return;
+        if (busy || !current().card) return;
         toggleKeep(current());
       });
       btn.addEventListener("pointercancel", function(){
         clearTimeout(timer);
         pid = null;
         held = false;
-        swiped = false;
+        if (moved) releaseDrag(btn, false);
         moved = false;
+        armed = false;
       });
       btn.addEventListener("click", function(e){ e.preventDefault(); });
       btn.addEventListener("contextmenu", function(e){ e.preventDefault(); });
@@ -455,6 +499,7 @@ function redrawOne(slot){
   paint(slot);
   slot.el.classList.remove("flipped");
   slot.el.classList.remove("pop");
+  slot.el.style.animationDelay = "0s";
   void slot.el.offsetWidth;
   slot.el.classList.add("pop");
   draws++;
@@ -509,7 +554,7 @@ function paint(slot){
   slot.el.querySelector(".group").textContent = c.group;
   var mark = slot.el.querySelector(".back .mark");
   if (mark) mark.textContent = "属";
-  slot.el.setAttribute("aria-label", (many() ? SIDE_LABEL[c.side] + "のカード、" : "") + numberLabel(c) + " " + c.name + "（" + c.cat + "）" + (slot.keep ? "、キープ中" : "。タップでキープ、スワイプで引き直し、長押しで補足"));
+  slot.el.setAttribute("aria-label", (many() ? SIDE_LABEL[c.side] + "のカード、" : "") + numberLabel(c) + " " + c.name + "（" + c.cat + "）" + (slot.keep ? "、キープ中" : "。タップでキープ、どの方向へもスワイプで引き直し、長押しで補足"));
 }
 
 function pick(excludeIds, count){
@@ -1159,6 +1204,7 @@ function fill(){
     paint(slot);
     slot.el.classList.remove("flipped");
     slot.el.classList.remove("pop");
+    slot.el.style.animationDelay = (i * 0.045) + "s";
     void slot.el.offsetWidth;
     slot.el.classList.add("pop");
   });
