@@ -1288,6 +1288,16 @@ function colorLock(names: string) {
   return "";
 }
 
+function stylingLine(cards: CardIn[]) {
+  const names = cards.map((card) => card.name).join("\n");
+  if (!/袖カバー|片袖出し|裾出し|前結び|腰巻き|インナー見せ|肩掛け|着崩し|腕まくり/.test(names)) return "";
+  return roll([
+    "Show the named way of wearing the clothes. Do not replace the outfit, and do not add bare skin.",
+    "The named styling is the only change. Keep the rest of the clothes simple.",
+    "Apply that styling to one place, such as a sleeve, a hem, or a shoulder. Do not restyle everything.",
+  ]);
+}
+
 function costumeVariant(cards: CardIn[]) {
   const names = cards.map((card) => card.name).join("\n");
   const fields: { hit: boolean; lines: string[] }[] = [
@@ -1372,6 +1382,24 @@ function costumeVariant(cards: CardIn[]) {
       ],
     },
     {
+      hit: /応援団服|ハチマキ|法被|タスキ|男役|娘役|特攻服|長ラン|白線|サラシ|着流し|ピンストライプ|中折れ帽|暴力団|マフィア|極道|侠客|ヤンキー|スケバン|番長/.test(names),
+      lines: [
+        "One person in the clothes that the named word implies. No crowd, no crime, and no weapon in use.",
+        "The same named clothes, a little worn. Still one person. Do not add a gang, a stage full of people, or a vehicle.",
+        "The same named clothes with one change of trim. Do not switch them to a nurse coat or a military parade uniform.",
+        "The named clothes as a story costume of that same type. Keep the silhouette that makes the word recognizable.",
+      ],
+    },
+    {
+      hit: /(?:^|\n)(?:教授|博士|研究者|講師|アーティスト|画家)(?:\n|$)/.test(names),
+      lines: [
+        "The named profession, one adult. A plain jacket or a work shirt. Not a nurse, not a school uniform, and not a mad scientist.",
+        "The named profession in a simple smock or a lab coat that is not a hospital nurse. One notebook or one brush, not a pile.",
+        "The named profession in clothes marked by work, still ordinary. No horror laboratory.",
+        "The named profession dressed for a lecture or a studio. Quiet cloth, no armor.",
+      ],
+    },
+    {
       hit: /ドレス|ウェディング|スーツ|礼服|喪服|舞台衣装/.test(names),
       lines: [
         "The named formal garment, classic cut, little ornament.",
@@ -1417,17 +1445,19 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
     );
   }
   let clothExtra = "";
-  if (!aboutCostume(cards) && !holdDirection) {
-    const cloth = clothLine(cards, detail, safeCloth);
-    lines.push(cloth.text);
-    clothExtra = cloth.extra;
+  const variant = holdDirection ? "" : costumeVariant(cards);
+  if (!aboutCostume(cards) && !variant) {
+    if (!holdDirection) {
+      const cloth = clothLine(cards, detail, safeCloth);
+      lines.push(cloth.text);
+      clothExtra = cloth.extra;
+    }
   } else if (!holdDirection && detail !== "plain" && oddFashion(cards)) lines.push(oddClothLine());
   else if (!holdDirection && detail !== "plain" && eccentricNamed(cards)) {
     lines.push("The keyword already names a street or scene fashion. Keep that exact scene, and change the cut or the layering. Do not collapse it into a school uniform, a military uniform, or a plain T-shirt.");
-  } else if (!holdDirection && aboutCostume(cards)) {
-    const variant = costumeVariant(cards);
-    if (variant) lines.push(variant);
-  }
+  } else if (variant) lines.push(variant);
+  const styling = holdDirection ? "" : stylingLine(cards);
+  if (styling) lines.push(styling);
   if (!style && !holdDirection) lines.push(`Medium: ${roll(bright ? BRIGHT_RENDERS : OPEN_RENDERS)}.`);
   return { text: lines.join("\n"), extra: clothExtra };
 }
