@@ -124,19 +124,54 @@ function Home() {
   );
 }
 
-function GachaVeil({ kind }: { kind: "text" | "image" | "burst-text" | "burst-image" }) {
-  const image = kind === "image" || kind === "burst-image";
-  const burst = kind === "burst-text" || kind === "burst-image";
+type ChargeKind = "text" | "image" | "full-text" | "full-image" | "burst-text" | "burst-image";
+
+function inkParts(text: string) {
+  const rows = text.split(/\n+/).map((row) => row.trim()).filter(Boolean);
+  const parts = rows.flatMap((row) => {
+    const bits = row.split(/(?<=。)/).map((bit) => bit.trim()).filter(Boolean);
+    return bits.length ? bits : [row];
+  });
+  return parts.length ? parts : [text];
+}
+
+function InkText({ text, scene }: { text: string; scene?: boolean }) {
   return (
-    <div className={"gachaVeil" + (image ? " image" : "") + (burst ? " burst" : "")} role="status">
+    <p className={"stageText reveal" + (scene ? " scene" : "")}>
+      {inkParts(text).map((part, index) => (
+        <span key={`${index}-${part}`} className="inkLine" style={{ animationDelay: `${Math.min(index, 8) * 0.08}s` }}>
+          {part}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+function GachaVeil({ kind }: { kind: ChargeKind }) {
+  const image = kind.endsWith("image");
+  const burst = kind.startsWith("burst");
+  const full = kind.startsWith("full");
+  const steps = image
+    ? ["姿を探しています", "マナが揺れています", "線を結んでいます"]
+    : ["言葉を集めています", "マナが揺れています", "文にしています"];
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (burst || full) return;
+    const id = window.setInterval(() => setStep((n) => (n + 1) % steps.length), image ? 2400 : 1500);
+    return () => window.clearInterval(id);
+  }, [burst, full, image, steps.length]);
+  return (
+    <div className={"gachaVeil" + (image ? " image" : "") + (burst ? " burst" : "") + (full ? " full" : "")} role="status">
       {burst ? null : (
         <>
           <span className="sparks" aria-hidden="true">
             <i /><i /><i /><i /><i /><i /><i /><i />
           </span>
           <span className="gachaCore">
-            <span className="orb" aria-hidden="true" />
-            <p>{image ? "絵を引いています" : "言葉を引いています"}</p>
+            <span className="manaWell" aria-hidden="true">
+              <span className="manaFill" />
+            </span>
+            <p>{full ? "充電完了" : steps[step]}</p>
           </span>
         </>
       )}
@@ -934,7 +969,7 @@ function Portrait() {
   const [detail, setDetail] = useState<(typeof DETAIL_LEVELS)[number][0]>("usual");
   const [kept, setKept] = useState(0);
   const [lit, setLit] = useState(false);
-  const [charge, setCharge] = useState<null | "text" | "image" | "burst-text" | "burst-image">(null);
+  const [charge, setCharge] = useState<null | ChargeKind>(null);
 
   useLayoutEffect(() => {
     let sig = "";
@@ -1021,9 +1056,11 @@ function Portrait() {
       setCharge(null);
       return;
     }
+    setCharge(kind === "image" ? "full-image" : "full-text");
+    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 720 : 460));
     setCharge(kind === "image" ? "burst-image" : "burst-text");
     window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind } }));
-    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 520 : 280));
+    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 620 : 320));
     setCharge(null);
   }
 
@@ -1354,7 +1391,7 @@ function Portrait() {
         }
       >
         <div className="stageBlock">
-          {brief ? <p key={brief} className="stageText reveal">{brief}</p> : null}
+          {brief ? <InkText key={brief} text={brief} /> : null}
           {brief ? (
             <div className="redoPair" aria-label="文章の作り直し">
               <button className="ghost" type="button" disabled={busy} onClick={() => void writeBrief("same")}>
@@ -1383,7 +1420,7 @@ function Portrait() {
         </div>
         {brief ? (
           <div className="stageBlock">
-            {scene ? <p key={scene} className="stageText scene reveal">{scene}</p> : null}
+            {scene ? <InkText key={scene} text={scene} scene /> : null}
             {scene ? (
               <div className="redoPair" aria-label="状況の作り直し">
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeScene("same")}>
@@ -1405,7 +1442,7 @@ function Portrait() {
         ) : null}
         {brief && scene && poseNeeded ? (
           <div className="stageBlock">
-            {pose ? <p key={pose} className="stageText scene reveal">{pose}</p> : null}
+            {pose ? <InkText key={pose} text={pose} scene /> : null}
             {pose ? (
               <div className="redoPair" aria-label="ポーズの作り直し">
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
@@ -1485,7 +1522,11 @@ function Portrait() {
             {near("draw")}
           </>
         ) : null}
-        {url ? <img key={url} className="reveal" src={url} alt="引いた属性から描いたキャラ" /> : null}
+        {url ? (
+          <span key={url} className="develop reveal">
+            <img src={url} alt="引いた属性から描いたキャラ" />
+          </span>
+        ) : null}
         {prompt ? (
           <details className="negBox">
             <summary>使ったプロンプト</summary>
