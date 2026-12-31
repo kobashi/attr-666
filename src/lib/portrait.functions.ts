@@ -151,7 +151,7 @@ async function failureReason(res: Response) {
 
 const LOCKED_NEGATIVE = "nudity, underwear only, sexual act";
 
-const AS_ITEM = new Set(["食べ物・飲み物", "武器", "小物・装備", "香と煙", "カオスの花", "色・音・しるし"]);
+const AS_ITEM = new Set(["食べ物・飲み物", "武器", "小物・装備", "オタク道具", "香と煙", "カオスの花", "色・音・しるし"]);
 
 const AS_PROP = new Set([
   "塔・廃墟・迷宮",
