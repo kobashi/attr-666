@@ -351,14 +351,16 @@ function buildSlots(){
     btn.className = "card flipped";
     btn.setAttribute("aria-pressed", "false");
     btn.innerHTML =
-      '<span class="face front">' +
-        '<span class="keep">KEEP</span>' +
-        '<span class="top"><span class="no"></span><span class="side"></span><span class="pip"></span></span>' +
-        '<span class="cat"></span>' +
-        '<span class="attr"></span>' +
-        '<span class="group"></span>' +
-      '</span>' +
-      '<span class="face back"><span class="mark">属</span></span>';
+      '<span class="sheet">' +
+        '<span class="face front">' +
+          '<span class="keep">KEEP</span>' +
+          '<span class="top"><span class="no"></span><span class="side"></span><span class="pip"></span></span>' +
+          '<span class="cat"></span>' +
+          '<span class="attr"></span>' +
+          '<span class="group"></span>' +
+        '</span>' +
+        '<span class="face back"><span class="mark">属</span></span>' +
+      '</span>';
     (function(idx){
       var startX = 0;
       var startY = 0;
@@ -404,6 +406,58 @@ function buildSlots(){
           if (done) done();
         }, 160);
       }
+      function stopFollow(){
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+      }
+      function onMove(e){
+        if (pid !== e.pointerId || held) return;
+        var dx = e.clientX - startX;
+        var dy = e.clientY - startY;
+        if (Math.hypot(dx, dy) <= 10) return;
+        moved = true;
+        clearTimeout(timer);
+        if (current().keep) return;
+        if (e.cancelable) e.preventDefault();
+        lastX = dx;
+        lastY = dy;
+        track(btn, dx, dy);
+      }
+      function onUp(e){
+        if (pid !== e.pointerId) return;
+        stopFollow();
+        clearTimeout(timer);
+        pid = null;
+        if (held) return;
+        if (current().keep){
+          if (moved){
+            moved = false;
+            return;
+          }
+          if (busy || !current().card) return;
+          toggleKeep(current());
+          return;
+        }
+        if (moved){
+          if (armed) playThrow();
+          releaseDrag(btn, armed, function(){
+            redrawOne(current());
+          });
+          return;
+        }
+        if (busy || !current().card) return;
+        toggleKeep(current());
+      }
+      function onCancel(){
+        stopFollow();
+        clearTimeout(timer);
+        pid = null;
+        held = false;
+        if (moved && !current().keep) releaseDrag(btn, false);
+        moved = false;
+        armed = false;
+      }
       btn.addEventListener("pointerdown", function(e){
         if (e.button != null && e.button !== 0) return;
         if (glossOpen){
@@ -419,49 +473,16 @@ function buildSlots(){
         held = false;
         moved = false;
         armed = false;
-        try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+        stopFollow();
+        window.addEventListener("pointermove", onMove, { passive: false });
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onCancel);
         clearTimeout(timer);
         timer = setTimeout(function(){
           if (pid == null || moved) return;
           held = true;
           showGloss(current());
         }, 520);
-      });
-      btn.addEventListener("pointermove", function(e){
-        if (pid !== e.pointerId || held) return;
-        var dx = e.clientX - startX;
-        var dy = e.clientY - startY;
-        if (Math.hypot(dx, dy) > 10){
-          moved = true;
-          clearTimeout(timer);
-          if (e.cancelable) e.preventDefault();
-          lastX = dx;
-          lastY = dy;
-          track(btn, dx, dy);
-        }
-      }, { passive: false });
-      btn.addEventListener("pointerup", function(e){
-        if (pid !== e.pointerId) return;
-        clearTimeout(timer);
-        pid = null;
-        if (held) return;
-        if (moved){
-          if (armed) playThrow();
-          releaseDrag(btn, armed, function(){
-            redrawOne(current());
-          });
-          return;
-        }
-        if (busy || !current().card) return;
-        toggleKeep(current());
-      });
-      btn.addEventListener("pointercancel", function(){
-        clearTimeout(timer);
-        pid = null;
-        held = false;
-        if (moved) releaseDrag(btn, false);
-        moved = false;
-        armed = false;
       });
       btn.addEventListener("click", function(e){ e.preventDefault(); });
       btn.addEventListener("contextmenu", function(e){ e.preventDefault(); });
@@ -486,7 +507,7 @@ function toggleKeep(slot){
 }
 
 function redrawOne(slot){
-  if (busy || !slot.card) return false;
+  if (busy || !slot.card || slot.keep) return false;
   if (slot.keep) releaseKeep(slot);
   slot.el.setAttribute("aria-pressed", "false");
   var used = slots.filter(function(s){ return s.card; }).map(function(s){ return s.card.id; });
@@ -598,6 +619,7 @@ function finishDeal(host){
   host.classList.remove("dealing");
   host.style.zIndex = "";
   host.style.animationDelay = "";
+  host.style.transform = "";
   host.style.removeProperty("--from-x");
   host.style.removeProperty("--from-y");
 }
@@ -642,7 +664,6 @@ function paint(slot){
   slot.el.classList.toggle("is-chaotic", c.side === "chaotic");
   slot.el.classList.toggle("is-omote", c.side === "omote");
   slot.el.classList.toggle("is-custom", !!c.custom);
-  slot.el.querySelector(".no").textContent = numberLabel(c);
   slot.el.querySelector(".cat").textContent = c.cat;
   var attr = slot.el.querySelector(".attr");
   attr.textContent = c.name;
@@ -650,7 +671,9 @@ function paint(slot){
   slot.el.querySelector(".group").textContent = c.group;
   var mark = slot.el.querySelector(".back .mark");
   if (mark) mark.textContent = "属";
-  slot.el.setAttribute("aria-label", (many() ? SIDE_LABEL[c.side] + "のカード、" : "") + numberLabel(c) + " " + c.name + "（" + c.cat + "）" + (slot.keep ? "、キープ中" : "。タップでキープ、どの方向へもスワイプで引き直し、長押しで補足"));
+  var num = slot.el.querySelector(".no");
+  if (num) num.textContent = c.custom ? "追加" : "";
+  slot.el.setAttribute("aria-label", c.name + "（" + c.cat + "）" + (slot.keep ? "、キープ中。長押しで補足" : "。タップでキープ、スワイプで引き直し、長押しで補足"));
 }
 
 function pick(excludeIds, count){
