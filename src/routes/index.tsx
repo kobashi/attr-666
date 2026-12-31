@@ -1215,10 +1215,36 @@ function Portrait() {
 
   const poseNeeded = Boolean(brief && !poseSpecified(brief));
   const readyToDraw = Boolean(brief && scene && (!poseNeeded || pose));
+  const poseSkip = Boolean(brief) && !poseNeeded;
+  const stages = [
+    { id: "brief", label: "文章", done: Boolean(brief), skip: false },
+    { id: "scene", label: "状況", done: Boolean(scene), skip: false },
+    { id: "pose", label: "ポーズ", done: Boolean(pose) || poseSkip, skip: poseSkip },
+    { id: "draw", label: "描く", done: Boolean(url), skip: false },
+  ];
+  const currentStage = kept < 6 ? "" : (stages.find((stage) => !stage.done)?.id ?? "");
 
   return (
     <section className="portrait" aria-label="キャラのイラスト">
-      <div className="label">この6枚のキャラ</div>
+      <ol className="stages" aria-label="絵までの段階">
+        {stages.filter((stage) => !stage.skip).map((stage) => {
+          const state = stage.skip
+            ? "skip"
+            : kept < 6
+              ? "wait"
+              : stage.done
+                ? "done"
+                : stage.id === currentStage
+                  ? "now"
+                  : "wait";
+          return (
+            <li key={stage.id} className={state} aria-current={state === "now" ? "step" : undefined}>
+              <span className="mark" aria-hidden="true" />
+              <span>{stage.label}</span>
+            </li>
+          );
+        })}
+      </ol>
       {kept < 6 ? (
         <p className="portraitNote">6枚キープで描けます。</p>
       ) : (
@@ -1269,7 +1295,6 @@ function Portrait() {
         </div>
         {brief ? (
           <div className="stageBlock">
-            <p className="stepLabel">状況</p>
             {scene ? <p className="stageText scene">{scene}</p> : null}
             {scene ? (
               <div className="redoPair" aria-label="状況の作り直し">
@@ -1292,7 +1317,6 @@ function Portrait() {
         ) : null}
         {brief && scene && poseNeeded ? (
           <div className="stageBlock">
-            <p className="stepLabel">ポーズ</p>
             {pose ? <p className="stageText scene">{pose}</p> : null}
             {pose ? (
               <div className="redoPair" aria-label="ポーズの作り直し">
@@ -1382,7 +1406,6 @@ function Portrait() {
         ) : null}
         {url ? (
           <div className="stageBlock">
-            <p className="stepLabel">絵</p>
             <div className="portraitActions">
             <button className="ghost" type="button" disabled={busy} onClick={() => void generate("same")}>
               {busy && job === "same" ? "同じ方向で描き直しています…" : "同じ方向で描き直す"}

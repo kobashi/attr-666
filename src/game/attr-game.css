@@ -1274,17 +1274,64 @@ details[open] summary:after {
   border-radius: 18px;
   padding: 12px 14px;
 }
-.portrait .label {
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.3em;
-  color: var(--muted);
-  margin-bottom: 6px;
-}
 .portrait .draw {
   width: 100%;
   max-width: 320px;
   margin-top: 6px;
+}
+.stages {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin: 0 0 12px;
+  padding: 2px 0 0;
+  list-style: none;
+}
+.stages li {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 900;
+}
+.stages li:not(:last-child)::after {
+  content: "";
+  width: 16px;
+  height: 1px;
+  margin-left: 4px;
+  background: currentColor;
+  opacity: 0.35;
+  flex: none;
+}
+.stages .mark {
+  width: 9px;
+  height: 9px;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  flex: none;
+}
+.stages .now {
+  color: var(--accent);
+}
+.stages .now .mark {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.stages .done {
+  color: var(--gold);
+}
+.stages .done .mark {
+  background: var(--gold);
+}
+.stages .skip {
+  opacity: 0.4;
+}
+.stages .skip span:last-child {
+  text-decoration: line-through;
 }
 .stepLabel {
   margin: 10px 0 0;
