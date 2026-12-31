@@ -1506,7 +1506,7 @@ function styleHint(style: string) {
   return known[style] ?? `Draw in this manner, not as a default anime face: ${style}`;
 }
 
-const LIMB_DELTA = new Set(["多腕", "触手", "四足", "隻腕", "不定形", "融合", "群体"]);
+const LIMB_DELTA = new Set(["多腕", "触手", "四足", "隻腕", "不定形", "融合", "群体", "マニピュレーター", "機械腕", "義手"]);
 
 function limbDelta(cards: CardIn[]) {
   return cards.some((card) => LIMB_DELTA.has(card.name));
