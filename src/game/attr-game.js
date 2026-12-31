@@ -361,7 +361,7 @@ function buildSlots(){
         '</span>' +
         '<span class="face back"><span class="mark">属</span></span>' +
       '</span>';
-    (function(idx){
+    (function(idx, btn){
       var startX = 0;
       var startY = 0;
       var pid = null;
@@ -486,7 +486,7 @@ function buildSlots(){
       });
       btn.addEventListener("click", function(e){ e.preventDefault(); });
       btn.addEventListener("contextmenu", function(e){ e.preventDefault(); });
-    })(i);
+    })(i, btn);
     slot.appendChild(btn);
     handEl.appendChild(slot);
     slots.push({ el: btn, card: null, keep: false });
