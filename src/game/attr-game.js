@@ -446,8 +446,9 @@ function buildSlots(){
         pid = null;
         if (held) return;
         if (moved){
+          if (armed) playThrow();
           releaseDrag(btn, armed, function(){
-            if (redrawOne(current())) playSwipe();
+            redrawOne(current());
           });
           return;
         }
@@ -498,10 +499,8 @@ function redrawOne(slot){
   }
   paint(slot);
   slot.el.classList.remove("flipped");
-  slot.el.classList.remove("pop");
   slot.el.style.animationDelay = "0s";
-  void slot.el.offsetWidth;
-  slot.el.classList.add("pop");
+  arrive(slot, 0);
   draws++;
   drawCountEl.textContent = draws;
   updateSummary();
@@ -513,30 +512,114 @@ function redrawOne(slot){
 var audioCtx = null;
 function audio(){
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") audioCtx.resume();
   return audioCtx;
 }
-function blip(freq, dur, type, gain){
+function whenRunning(fn){
   try {
     var ctx = audio();
-    var osc = ctx.createOscillator();
-    var amp = ctx.createGain();
-    osc.type = type || "triangle";
-    osc.frequency.value = freq;
-    amp.gain.setValueAtTime(gain || 0.04, ctx.currentTime);
-    amp.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
-    osc.connect(amp);
-    amp.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + dur);
+    if (ctx.state === "running") fn(ctx);
+    else {
+      var pending = ctx.resume();
+      if (pending && pending.then) pending.then(function(){ fn(ctx); }).catch(function(){});
+      else fn(ctx);
+    }
   } catch (e) {}
 }
-function playKeep(on){
-  blip(on ? 680 : 360, 0.07, "triangle", 0.045);
+window.addEventListener("pointerdown", function(){ whenRunning(function(){}); }, { passive: true });
+function tone(ctx, freq, dur, type, gain, delay){
+  var t = ctx.currentTime + (delay || 0);
+  var osc = ctx.createOscillator();
+  var amp = ctx.createGain();
+  osc.type = type || "triangle";
+  osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(80, freq * 0.55), t + dur);
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(amp);
+  amp.connect(ctx.destination);
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
 }
-function playSwipe(){
-  blip(240, 0.05, "sine", 0.03);
-  setTimeout(function(){ blip(560, 0.08, "triangle", 0.04); }, 45);
+function rustle(ctx, dur, gain, delay){
+  var t = ctx.currentTime + (delay || 0);
+  var frames = Math.max(1, Math.floor(ctx.sampleRate * dur));
+  var buf = ctx.createBuffer(1, frames, ctx.sampleRate);
+  var data = buf.getChannelData(0);
+  for (var i = 0; i < frames; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / frames);
+  var src = ctx.createBufferSource();
+  src.buffer = buf;
+  var filter = ctx.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.frequency.value = 1400;
+  filter.Q.value = 0.7;
+  var amp = ctx.createGain();
+  amp.gain.setValueAtTime(gain, t);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(filter);
+  filter.connect(amp);
+  amp.connect(ctx.destination);
+  src.start(t);
+}
+function playKeep(on){
+  whenRunning(function(ctx){
+    tone(ctx, on ? 740 : 320, 0.09, "triangle", 0.16, 0);
+  });
+}
+function playThrow(){
+  whenRunning(function(ctx){
+    rustle(ctx, 0.16, 0.55, 0);
+    tone(ctx, 360, 0.12, "sawtooth", 0.08, 0);
+  });
+}
+function playLand(){
+  whenRunning(function(ctx){
+    rustle(ctx, 0.07, 0.7, 0);
+    tone(ctx, 980, 0.07, "triangle", 0.18, 0);
+    tone(ctx, 1460, 0.05, "sine", 0.08, 0.03);
+  });
+}
+function playLandSoon(delay){
+  setTimeout(playLand, Math.max(0, delay) * 1000);
+}
+function deckOffset(host){
+  var hand = host.parentElement || host;
+  var pile = hand.getBoundingClientRect();
+  var rect = host.getBoundingClientRect();
+  var originX = pile.left + pile.width * 0.78;
+  var originY = pile.bottom + 88;
+  return {
+    x: originX - (rect.left + rect.width / 2),
+    y: originY - (rect.top + rect.height / 2)
+  };
+}
+function arrive(slot, order){
+  var card = slot.el;
+  var host = card.parentElement;
+  if (!host || !slot.card) return;
+  var from = deckOffset(host);
+  var delay = (order || 0) * 0.12;
+  host.style.setProperty("--from-x", from.x.toFixed(1) + "px");
+  host.style.setProperty("--from-y", from.y.toFixed(1) + "px");
+  host.style.animationDelay = delay + "s";
+  host.style.zIndex = String(20 + (order || 0));
+  host.classList.remove("dealing");
+  void host.offsetWidth;
+  host.classList.add("dealing");
+  setTimeout(playLand, delay * 1000 + 420);
+  function done(ev){
+    if (ev.animationName !== "dealIn") return;
+    host.classList.remove("dealing");
+    host.style.zIndex = "";
+    host.style.animationDelay = "";
+    host.removeEventListener("animationend", done);
+  }
+  host.addEventListener("animationend", done);
+}
+function dealHand(){
+  slots.forEach(function(slot, i){
+    if (slot.card) arrive(slot, i);
+  });
 }
 
 function paint(slot){
@@ -1203,10 +1286,6 @@ function fill(){
     }
     paint(slot);
     slot.el.classList.remove("flipped");
-    slot.el.classList.remove("pop");
-    slot.el.style.animationDelay = (i * 0.045) + "s";
-    void slot.el.offsetWidth;
-    slot.el.classList.add("pop");
   });
   updateSummary();
 }
@@ -1329,4 +1408,7 @@ buildSlots();
 updateCounts();
 renderDeck();
 if (!restoreHand()) draw();
+requestAnimationFrame(function(){
+  requestAnimationFrame(dealHand);
+});
 }
