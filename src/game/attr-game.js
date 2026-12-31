@@ -679,7 +679,7 @@ function applySeal(announce){
 function playSeal(clash){
   whenRunning(function(ctx){
     var notes = clash ? [523.25, 622.25, 783.99] : [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach(function(freq, i){ chime(ctx, freq, 0.62, 0.05, i * 0.035); });
+    notes.forEach(function(freq, i){ chime(ctx, freq, 0.62, 0.12, i * 0.035); });
   });
 }
 function leaveScent(el, dx, dy){
@@ -755,7 +755,7 @@ function restoreEcho(){
   slot.el.classList.remove("flipped");
   arrive(slot, 0);
   updateSummary();
-  whenRunning(function(ctx){ chime(ctx, 392, 0.28, 0.05, 0); });
+  whenRunning(function(ctx){ chime(ctx, 392, 0.28, 0.12, 0); });
 }
 function dayKey(){
   var d = new Date();
@@ -846,18 +846,18 @@ function playKeep(on){
 }
 function playThrow(){
   whenRunning(function(ctx){
-    chime(ctx, 659.25, 0.14, 0.06, 0);
-    chime(ctx, 783.99, 0.16, 0.05, 0.05);
-    chime(ctx, 1046.5, 0.2, 0.045, 0.1);
+    chime(ctx, 659.25, 0.14, 0.14, 0);
+    chime(ctx, 783.99, 0.16, 0.12, 0.05);
+    chime(ctx, 1046.5, 0.2, 0.1, 0.1);
   });
 }
 function playLand(long){
   whenRunning(function(ctx){
     var dur = long ? 0.78 : 0.46;
-    chime(ctx, 523.25, dur, 0.06, 0);
-    chime(ctx, 659.25, dur + 0.04, 0.055, 0.03);
-    chime(ctx, 783.99, dur + 0.08, 0.05, 0.06);
-    chime(ctx, 1046.5, long ? 0.7 : 0.42, long ? 0.04 : 0.035, long ? 0.16 : 0.1);
+    chime(ctx, 523.25, dur, 0.13, 0);
+    chime(ctx, 659.25, dur + 0.04, 0.12, 0.03);
+    chime(ctx, 783.99, dur + 0.08, 0.11, 0.06);
+    chime(ctx, 1046.5, long ? 0.7 : 0.42, long ? 0.09 : 0.08, long ? 0.16 : 0.1);
   });
 }
 function playLandSoon(delay){
@@ -1843,7 +1843,7 @@ function playCharge(image){
     var now = ctx.currentTime;
     var master = ctx.createGain();
     master.gain.setValueAtTime(0.0001, now);
-    master.gain.exponentialRampToValueAtTime(image ? 0.07 : 0.05, now + 1.1);
+    master.gain.exponentialRampToValueAtTime(image ? 0.18 : 0.14, now + 1.1);
     master.connect(ctx.destination);
     function bed(freq, type, gain){
       var osc = ctx.createOscillator();
@@ -1872,8 +1872,8 @@ function playCharge(image){
       if (!chargeWanted) return;
       var freq = scale[step % scale.length];
       var lift = Math.min(step, 14) * 0.004;
-      chimeTo(ctx, master, freq, 0.28, 0.04 + lift, 0);
-      if (step % 4 === 3) chimeTo(ctx, master, freq * 1.5, 0.36, 0.028 + lift, 0.06);
+      chimeTo(ctx, master, freq, 0.28, 0.1 + lift, 0);
+      if (step % 4 === 3) chimeTo(ctx, master, freq * 1.5, 0.36, 0.07 + lift, 0.06);
       step += 1;
       gap = Math.max(image ? 0.2 : 0.16, gap * 0.93);
       chargeTimer = setTimeout(tick, gap * 1000);
@@ -1889,9 +1889,9 @@ function playReveal(image){
       ? [392, 493.88, 587.33, 783.99, 987.77, 1174.66, 1567.98]
       : [523.25, 659.25, 783.99, 1046.5, 1318.51];
     notes.forEach(function(freq, index){
-      chime(ctx, freq, image ? 0.72 : 0.5, image ? 0.055 : 0.042, 0.16 + index * 0.09);
+      chime(ctx, freq, image ? 0.72 : 0.5, image ? 0.14 : 0.11, 0.16 + index * 0.09);
     });
-    chime(ctx, image ? 1975.53 : 1567.98, 0.4, 0.03, 0.16 + notes.length * 0.09);
+    chime(ctx, image ? 1975.53 : 1567.98, 0.4, 0.08, 0.16 + notes.length * 0.09);
   });
 }
 window.addEventListener("attr-reveal", function(e){
@@ -1901,8 +1901,8 @@ window.addEventListener("attr-reveal", function(e){
   else if (kind === "image") playReveal(true);
   else if (kind === "text") playReveal(false);
   else if (kind === "tap") whenRunning(function(ctx){
-    chime(ctx, 784, 0.12, 0.035, 0);
-    chime(ctx, 1174.66, 0.18, 0.025, 0.05);
+    chime(ctx, 784, 0.12, 0.08, 0);
+    chime(ctx, 1174.66, 0.18, 0.06, 0.05);
   });
   else stopCharge();
 });

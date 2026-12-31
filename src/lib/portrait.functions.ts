@@ -807,7 +807,7 @@ function fallbackScene(cards: CardIn[]) {
   const hint = cards.map((card) => card.name).join(" ");
   const place = pickFitted(PLACES, hint);
   return {
-    scene: `場所は${place}。光は${roll(PRACTICAL_LIGHTS)}。各属性の見える要素はキャラの周りに残す。背景は控えめで、引きの風景にはしない。`,
+    scene: `場所は${place}。光は${roll([...NATURAL_LIGHTS, ...PRACTICAL_LIGHTS])}。各属性の見える要素はキャラの周りに残す。背景は控えめで、引きの風景にはしない。`,
     place,
   };
 }
@@ -863,7 +863,7 @@ function sceneReviewRequest(lines: string, brief: string, scene: string, sense: 
         ? "下書きの新しい場を保て。前の場へ戻すな。"
         : "",
     "手と足の形は崩すな。靴は脱げていてよい。全身のポーズは書くな。立っている、座っている、寝ている、とは書かない。",
-    "光が窓の差し込みだけなら、その場のランプ、モニター、ステージライト、看板、画面、炎、計器のどれかに替えろ。発光体が既にあれば残し、窓を足すな。",
+    "窓明かり、昼光、曇り、木漏れ日、月光でもよい。光源を足す必要はない。顔が読めない暗さなら、その場にある光を少し足せ。発光体を窓に取り替えるな。",
     "3文のまま。漏れがなければ下書きをそのまま返せ。前置きと注釈は書くな。",
     sense,
     `フレーバー。繰り返すな: ${brief}`,
@@ -1282,7 +1282,6 @@ const PRACTICAL_LIGHTS = [
 ];
 
 function sceneLightCue(text: string) {
-  if (/窓|昼|朝日|陽光|晴天|太陽/.test(text)) return "属性が昼や窓を言っている。その光を使ってよい。顔は読める明るさにしろ。";
   const keyed: [RegExp, string][] = [
     [/モニター|画面|キーボード|端末|パソコン|配信/, "モニターの光"],
     [/舞台|ライブ|アイドル|ネタ|歌い手|演劇/, "ステージのスポット"],
@@ -1295,9 +1294,18 @@ function sceneLightCue(text: string) {
     [/神社|ろうそく|占い|儀式/, "キャンドル"],
   ];
   const hit = keyed.find(([pattern]) => pattern.test(text));
-  const pick = hit?.[1] ?? roll(PRACTICAL_LIGHTS);
-  return `室内の光を窓明かりにしない。候補は${pick}。場に合わなければランプ、モニター、ステージライト、看板、画面、炎、計器など別の発光体にしろ。光源はキャラの近くに置き、顔が読める明るさにしろ。光は一句で書け。`;
+  if (hit) return `この場なら${hit[1]}が合う。窓明かりや自然光に替えてもよい。光源は必須ではない。顔が読める明るさにしろ。光は一句で書け。`;
+  return "光源は必須ではない。窓の光、昼光、曇り空、木漏れ日、日陰、月光でもよい。ランプや画面や火は、場がそれを求めるときだけでよい。暗い穴にはしない。光は一句で書け。";
 }
+
+const NATURAL_LIGHTS = [
+  "窓からの昼光",
+  "曇りの日の外光",
+  "夕方の窓",
+  "木漏れ日",
+  "日陰のやわらかい光",
+  "月光",
+];
 
 const OPEN_LIGHTS = [
   "one desk lamp close to the face",
@@ -1316,7 +1324,12 @@ const OPEN_LIGHTS = [
   "one candle, with enough fill to read the face",
   "vanity bulbs around a mirror",
   "aquarium light from one side",
-  "a fluorescent sign, not a window",
+  "daylight through a nearby window",
+  "soft overcast daylight",
+  "shade, with the face still readable",
+  "moonlight, cool and dim but the face readable",
+  "late afternoon sun from one side",
+  "a fluorescent sign",
   "a small fire or stove flame",
   "fluorescent ceiling tubes",
   "orange sodium street light",
@@ -1330,7 +1343,7 @@ const BRIGHT_LIGHTS = [
   "a lit monitor plus a warm lamp, both bright enough to read the face",
   "stage wash, bright and even, not a dark club",
   "a bright sign or vending machine lighting the person",
-  "overhead practicals, even and bright, no window",
+  "overhead light or open daylight, even and bright",
   "a lantern or work light close by, colors clear",
   "hard noon sun, only if they are outdoors",
   "clear morning sunlight outdoors",
@@ -1635,7 +1648,7 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
       : `Pose. Not a default standing or chair pose unless it is the only fit: ${pickFitted(POSES, hint)}.`;
   const namedFace = faceCards(cards);
   const lines = [];
-  if (!holdDirection) lines.push(`Light. If the situation names a lamp, monitor, stage light, sign, screen, flame, or other glowing object, use that as the key light. Do not replace it with window daylight. If it names none: ${roll(bright ? BRIGHT_LIGHTS : OPEN_LIGHTS)}.`);
+  if (!holdDirection) lines.push(`Light. A lamp is not required. Window light, daylight, overcast, shade, and moonlight are allowed. If the situation names a source, use that. Keep the face readable. If it names none: ${roll(bright ? BRIGHT_LIGHTS : [...OPEN_LIGHTS, "daylight through a window", "overcast daylight", "moonlight with a readable face"])}.`);
   lines.push(poseCue);
   if (namedFace.length) {
     lines.push(`Do not override these eyes or makeup: ${namedFace.map((card) => card.name).join(", ")}.`);

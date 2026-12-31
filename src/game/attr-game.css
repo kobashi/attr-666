@@ -1830,7 +1830,7 @@ details[open] summary:after {
   left: -8%;
   right: -8%;
   bottom: 0;
-  height: calc(22% + var(--pour) * 60%);
+  height: calc(50% + var(--pour) * 50%);
   background: linear-gradient(#fff6d0, #e3b959 38%, #7c3aed);
   border-radius: 45% 55% 0 0;
   animation: manaSlosh 2.2s ease-in-out infinite;

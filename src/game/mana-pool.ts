@@ -30,18 +30,24 @@ void main() {
   float dist = dot(toFinger, toFinger);
   float fall = exp(-dist * 22.0);
   vec2 spin = vec2(-toFinger.y, toFinger.x);
-  vel += spin * uStir * 42.0 * fall;
-  vel += uMotion * uStir * 18.0 * fall;
-  vel *= 0.996;
-  vec2 back = clamp(vUv - vel * 0.03, 0.0, 1.0);
+  vel += spin * uStir * 30.0 * fall;
+  vel += uMotion * uStir * 28.0 * fall;
+  vel *= 0.9985;
+  vec2 back = clamp(vUv - vel * 0.055, 0.0, 1.0);
   vec4 adv = texture2D(uPrev, back);
   float dyeA = adv.z;
   float dyeB = adv.w;
-  float pool = smoothstep(uLevel + 0.02, uLevel - 0.04, vUv.y);
-  float empty = pool * (1.0 - smoothstep(0.04, 0.22, dyeA + dyeB));
-  dyeA = dyeA * 0.999 + empty * smoothstep(0.08, -0.08, vUv.x - 0.48);
-  dyeB = dyeB * 0.999 + empty * smoothstep(-0.08, 0.08, vUv.x - 0.52);
-  gl_FragColor = vec4(clamp(vel, -1.0, 1.0) * 0.5 + 0.5, clamp(dyeA, 0.0, 1.0), clamp(dyeB, 0.0, 1.0));
+  float pool = smoothstep(uLevel + 0.02, uLevel - 0.03, vUv.y);
+  float empty = pool * (1.0 - smoothstep(0.02, 0.1, dyeA + dyeB));
+  float side = smoothstep(0.46, 0.54, vUv.x);
+  dyeA += empty * (1.0 - side);
+  dyeB += empty * side;
+  float total = clamp(dyeA + dyeB, 0.0, 1.0);
+  float share = dyeA / max(dyeA + dyeB, 0.001);
+  share = smoothstep(0.4, 0.6, share);
+  dyeA = total * share;
+  dyeB = total * (1.0 - share);
+  gl_FragColor = vec4(clamp(vel, -1.0, 1.0) * 0.5 + 0.5, dyeA, dyeB);
 }
 `;
 
@@ -131,11 +137,12 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
       const nx = x / (size - 1);
-      const inPool = y < size * 0.16;
+      const wave = 0.5 + Math.sin((y / size) * Math.PI * 3.0) * 0.07;
+      const inPool = y < size * 0.5;
       seed[i] = 128;
       seed[i + 1] = 128;
-      seed[i + 2] = inPool && nx < 0.5 ? 210 : 0;
-      seed[i + 3] = inPool && nx >= 0.5 ? 210 : 0;
+      seed[i + 2] = inPool && nx < wave ? 220 : 0;
+      seed[i + 3] = inPool && nx >= wave ? 220 : 0;
     }
   }
   function makeTexture() {
@@ -160,7 +167,7 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
   const pointer = { x: 0.5, y: 0.42, px: 0.5, py: 0.42, down: false };
   const started = performance.now();
   let frameId = 0;
-  let shown = 0.06;
+  let shown = 0.5;
 
   function resize() {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -208,7 +215,8 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
   function tick(now: number) {
     resize();
     const elapsed = (now - started) / 1000;
-    const target = options.isFull() ? 1 : options.levelOf();
+    const raw = options.isFull() ? 1 : options.levelOf();
+    const target = options.isFull() ? 1 : 0.5 + Math.min(1, Math.max(0, raw)) * 0.5;
     const finishing = options.isFull() && shown < target;
     shown += (target - shown) * (finishing ? 0.028 : 0.12);
     if (Math.abs(target - shown) < 0.004) shown = target;
