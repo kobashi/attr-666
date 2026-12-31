@@ -304,6 +304,10 @@ function numberLabel(c){
 }
 
 function buildSlots(){
+  var veil = document.createElement("div");
+  veil.className = "glossVeil";
+  veil.hidden = true;
+  document.body.appendChild(veil);
   var pop = document.createElement("div");
   pop.className = "glossPop";
   pop.hidden = true;
@@ -313,29 +317,33 @@ function buildSlots(){
   function hideGloss(){
     glossOpen = false;
     pop.hidden = true;
+    veil.hidden = true;
   }
-  function showGloss(slot){
+  function showGloss(slot, x, y){
     var c = slot.card;
     if (!c) return;
     pop.querySelector(".glossTerm").textContent = c.name;
     pop.querySelector(".glossCat").textContent = c.cat;
     pop.querySelector(".glossBody").textContent = glossFor(c.name, c.cat) || "補足はありません。";
-    var rect = slot.el.getBoundingClientRect();
     var width = Math.min(320, window.innerWidth - 24);
-    var left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
     pop.style.width = width + "px";
+    veil.hidden = false;
     pop.hidden = false;
     var height = pop.offsetHeight;
-    var top = rect.bottom + 8;
-    if (top + height > window.innerHeight - 12) top = Math.max(12, rect.top - height - 8);
+    var left = Math.max(12, Math.min(x - width / 2, window.innerWidth - width - 12));
+    var top = y - height - 20;
+    if (top < 12) top = Math.min(y + 36, window.innerHeight - height - 12);
     pop.style.left = left + "px";
     pop.style.top = top + "px";
     glossOpen = true;
   }
-  pop.addEventListener("pointerdown", function(e){
+  function dismissGloss(e){
+    e.preventDefault();
     e.stopPropagation();
     hideGloss();
-  });
+  }
+  veil.addEventListener("pointerdown", dismissGloss);
+  pop.addEventListener("pointerdown", dismissGloss);
   document.addEventListener("pointerdown", function(e){
     if (!glossOpen || pop.hidden) return;
     if (pop.contains(e.target)) return;
@@ -479,7 +487,7 @@ function buildSlots(){
         timer = setTimeout(function(){
           if (pid == null || moved) return;
           held = true;
-          showGloss(current());
+          showGloss(current(), startX, startY);
         }, 520);
       });
       btn.addEventListener("click", function(e){ e.preventDefault(); });

@@ -1201,18 +1201,25 @@ details[open] summary:after {
   opacity: 1;
   transform: translate(-50%);
 }
+.glossVeil {
+  z-index: 39;
+  background: #140c248c;
+  position: fixed;
+  inset: 0;
+}
+.glossVeil[hidden],
+.glossPop[hidden] {
+  display: none;
+}
 .glossPop {
   z-index: 40;
-  background: var(--panel);
-  color: var(--ink);
+  background: var(--card);
+  color: var(--card-ink);
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow: var(--shadow);
-  padding: 12px 14px 14px;
+  padding: 14px 16px 16px;
   position: fixed;
-}
-.glossPop[hidden] {
-  display: none;
 }
 .glossPop .glossTerm {
   margin: 0;
@@ -1222,16 +1229,16 @@ details[open] summary:after {
   line-height: 1.3;
 }
 .glossPop .glossCat {
-  color: var(--muted);
+  color: var(--card-sub);
   margin: 4px 0 0;
   font-size: 12px;
   font-weight: 800;
 }
 .glossPop .glossBody {
   margin: 8px 0 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
-  line-height: 1.65;
+  line-height: 1.7;
 }
 @media (prefers-reduced-motion: reduce) {
   .card,
