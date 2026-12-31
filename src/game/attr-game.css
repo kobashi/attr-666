@@ -1447,6 +1447,8 @@ details[open] summary:after {
   .portrait img.reveal,
   .develop.reveal::after,
   .manaFill,
+  .sealRing,
+  .manaRipple,
   .orb,
   .sparks,
   .gachaVeil.burst {
@@ -1733,10 +1735,14 @@ details[open] summary:after {
   justify-content: center;
   overflow: hidden;
   border-radius: inherit;
-  background: #140c24d0;
+  background:
+    radial-gradient(circle at 50% 46%, #3a2468cc, #140c24e6 58%);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
 }
 .gachaVeil.image {
-  background: #07040ee0;
+  background: radial-gradient(circle at 50% 46%, #4a1d78dd, #07040ef0 62%);
 }
 .gachaVeil p {
   position: relative;
@@ -1750,6 +1756,12 @@ details[open] summary:after {
 .gachaVeil.image p {
   font-size: 16px;
 }
+.manaHint {
+  letter-spacing: 0.12em;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f6e7b8aa;
+}
 .gachaCore {
   position: relative;
   z-index: 2;
@@ -1758,41 +1770,86 @@ details[open] summary:after {
   align-items: center;
   gap: 18px;
 }
-.manaWell {
+.seal {
   position: relative;
-  width: 18px;
+  width: 168px;
+  height: 168px;
+  display: grid;
+  place-items: center;
+}
+.gachaVeil.image .seal {
+  width: 210px;
+  height: 210px;
+}
+.sealRing {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px dashed #e3b95999;
+  pointer-events: none;
+  animation: gachaSpin 9s linear infinite;
+}
+.sealRing.a { width: 78%; height: 78%; }
+.sealRing.b {
+  width: 100%;
+  height: 100%;
+  border-style: dotted;
+  animation-duration: 14s;
+  animation-direction: reverse;
+}
+.sealRing.c {
+  width: 58%;
+  height: 58%;
+  animation-duration: 5.5s;
+}
+.gachaVeil.full .sealRing { animation-duration: 1.1s; }
+.manaWell {
+  --pour: 0;
+  position: relative;
+  width: 92px;
   height: 92px;
-  border-radius: 999px;
-  border: 1px solid #f6e7b866;
-  background: #07040ecc;
+  border-radius: 50%;
+  border: 1px solid #f6e7b888;
+  background: #07040ee6;
   overflow: hidden;
-  box-shadow: inset 0 0 12px #7c3aed66;
+  box-shadow:
+    inset 0 0 18px #7c3aed88,
+    0 0 calc(10px + var(--pour) * 34px) #e3b959cc;
 }
 .gachaVeil.image .manaWell {
-  width: 22px;
-  height: 128px;
+  width: 118px;
+  height: 118px;
 }
 .manaFill {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: -8%;
+  right: -8%;
   bottom: 0;
-  height: 28%;
-  background: linear-gradient(#fff6d0, #e3b959 42%, #7c3aed);
-  animation: manaWave 2.6s ease-in-out infinite;
+  height: calc(22% + var(--pour) * 60%);
+  background: linear-gradient(#fff6d0, #e3b959 38%, #7c3aed);
+  border-radius: 45% 55% 0 0;
+  animation: manaSlosh 2.2s ease-in-out infinite;
+  transition: height 0.22s ease-out;
 }
 .gachaVeil.full .manaFill {
-  height: 100%;
+  height: 108%;
   animation: none;
-  transition: height 0.4s ease-out;
 }
-@keyframes manaWave {
-  0% { height: 18%; }
-  22% { height: 52%; }
-  40% { height: 27%; }
-  63% { height: 74%; }
-  80% { height: 36%; }
-  100% { height: 18%; }
+.manaRipple {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  border-radius: 50%;
+  border: 2px solid #fff6d0;
+  pointer-events: none;
+  animation: rippleOut 0.65s ease-out forwards;
+}
+@keyframes manaSlosh {
+  0%, 100% { transform: translateY(7%) rotate(-2deg); }
+  50% { transform: translateY(-9%) rotate(2deg); }
+}
+@keyframes rippleOut {
+  to { transform: scale(9); opacity: 0; }
 }
 .sparks {
   position: absolute;

@@ -1850,6 +1850,10 @@ window.addEventListener("attr-reveal", function(e){
   else if (kind === "start-text") playCharge(false);
   else if (kind === "image") playReveal(true);
   else if (kind === "text") playReveal(false);
+  else if (kind === "tap") whenRunning(function(ctx){
+    chime(ctx, 784, 0.12, 0.035, 0);
+    chime(ctx, 1174.66, 0.18, 0.025, 0.05);
+  });
   else stopCharge();
 });
 }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, type PointerEvent } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { GROK_PROVIDERS, getBearerToken, signIn } from "@/lib/auth/client";
 import { SignInGate, SignedIn, UserButton } from "@/lib/auth/gates";
@@ -155,23 +155,57 @@ function GachaVeil({ kind }: { kind: ChargeKind }) {
     ? ["姿を探しています", "マナが揺れています", "線を結んでいます"]
     : ["言葉を集めています", "マナが揺れています", "文にしています"];
   const [step, setStep] = useState(0);
+  const [pour, setPour] = useState(0);
+  const [pouring, setPouring] = useState(false);
+  const [ripples, setRipples] = useState<{ id: number; x: number; y: number }[]>([]);
+  const pourTimer = useState({ id: 0 })[0];
   useEffect(() => {
     if (burst || full) return;
     const id = window.setInterval(() => setStep((n) => (n + 1) % steps.length), image ? 2400 : 1500);
     return () => window.clearInterval(id);
   }, [burst, full, image, steps.length]);
+  useEffect(() => {
+    if (burst || full) return;
+    const id = window.setInterval(() => setPour((n) => (n <= 0.02 ? 0 : n - 0.035)), 160);
+    return () => window.clearInterval(id);
+  }, [burst, full]);
+  function tap(event: PointerEvent<HTMLDivElement>) {
+    if (burst || full) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const id = Date.now() + Math.random();
+    setRipples((list) => [...list.slice(-6), { id, x: event.clientX - box.left, y: event.clientY - box.top }]);
+    window.setTimeout(() => setRipples((list) => list.filter((ripple) => ripple.id !== id)), 700);
+    setPour((n) => Math.min(1, n + 0.18));
+    setPouring(true);
+    window.clearTimeout(pourTimer.id);
+    pourTimer.id = window.setTimeout(() => setPouring(false), 640);
+    window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind: "tap" } }));
+  }
   return (
-    <div className={"gachaVeil" + (image ? " image" : "") + (burst ? " burst" : "") + (full ? " full" : "")} role="status">
+    <div
+      className={"gachaVeil" + (image ? " image" : "") + (burst ? " burst" : "") + (full ? " full" : "")}
+      role="status"
+      onPointerDown={tap}
+    >
       {burst ? null : (
         <>
           <span className="sparks" aria-hidden="true">
             <i /><i /><i /><i /><i /><i /><i /><i />
           </span>
+          {ripples.map((ripple) => (
+            <span key={ripple.id} className="manaRipple" style={{ left: ripple.x, top: ripple.y }} />
+          ))}
           <span className="gachaCore">
-            <span className="manaWell" aria-hidden="true">
-              <span className="manaFill" />
+            <span className="seal" aria-hidden="true">
+              <i className="sealRing a" />
+              <i className="sealRing b" />
+              <i className="sealRing c" />
+              <span className="manaWell" style={{ ["--pour" as string]: full ? "1" : String(pour) }}>
+                <span className="manaFill" />
+              </span>
             </span>
-            <p>{full ? "充電完了" : steps[step]}</p>
+            <p>{full ? "充電完了" : pouring ? "マナを注いでいます" : steps[step]}</p>
+            {full ? null : <p className="manaHint">触れるとマナが増えます</p>}
           </span>
         </>
       )}
