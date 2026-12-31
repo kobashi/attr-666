@@ -669,7 +669,31 @@ function paint(slot){
   if (mark) mark.textContent = "属";
   var num = slot.el.querySelector(".no");
   if (num) num.textContent = c.custom ? "追加" : "";
+  fitCat(slot.el);
   slot.el.setAttribute("aria-label", c.name + "（" + c.cat + "）" + (slot.keep ? "、キープ中。長押しで補足" : "。タップでキープ、スワイプで引き直し、長押しで補足"));
+}
+function fitCat(card){
+  var cat = card.querySelector(".cat");
+  if (!cat) return;
+  var size = 11;
+  cat.style.fontSize = size + "px";
+  var tries = 0;
+  function shrink(){
+    if (!cat.isConnected) return;
+    var box = cat.parentElement;
+    if (!box || box.clientWidth < 8){
+      if (tries++ < 6) requestAnimationFrame(shrink);
+      return;
+    }
+    var overflow = function(){
+      return Math.max(cat.scrollWidth - cat.clientWidth, box.scrollWidth - box.clientWidth);
+    };
+    while (size > 6.5 && overflow() > 1){
+      size -= 0.5;
+      cat.style.fontSize = size.toFixed(1) + "px";
+    }
+  }
+  shrink();
 }
 
 function pick(excludeIds, count){
