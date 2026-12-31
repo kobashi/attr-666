@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { GROK_PROVIDERS, signIn } from "@/lib/auth/client";
 import { SignInGate } from "@/lib/auth/gates";
-import { backupDb, claimMaintainer, listUgc, maintainStatus, removeUgc, updateUgc } from "@/lib/maintain.functions";
+import { backupDb, claimMaintainer, listRevisions, listUgc, maintainStatus, removeUgc, restoreRevision, updateUgc } from "@/lib/maintain.functions";
 import "../game/attr-game.css";
 
 export const Route = createFileRoute("/maintain")({ component: Maintain });
 
 type Word = { name: string; cat: string; side: string; user_id: string; created_at: string };
 type Counts = { keywords: number; keeps: number; portraits: number };
+type Revision = { id: number; created_at: string; label: string; keywords: number };
 
 const SIDE_LABEL: Record<string, string> = { omote: "表", ura: "裏", chaotic: "カオティック" };
 
@@ -16,6 +17,7 @@ function Maintain() {
   const [status, setStatus] = useState<"load" | "out" | "claim" | "in">("load");
   const [words, setWords] = useState<Word[]>([]);
   const [counts, setCounts] = useState<Counts | null>(null);
+  const [revisions, setRevisions] = useState<Revision[]>([]);
   const [picked, setPicked] = useState<Word | null>(null);
   const [name, setName] = useState("");
   const [cat, setCat] = useState("");
@@ -27,6 +29,7 @@ function Maintain() {
     const res = await listUgc();
     setWords(res.words);
     setCounts(res.counts);
+    setRevisions(await listRevisions());
     setStatus("in");
   }
 
@@ -125,12 +128,38 @@ function Maintain() {
       link.download = `attr-666-backup-${data.at.slice(0, 10)}.json`;
       link.click();
       URL.revokeObjectURL(url);
-      setNote("バックアップを保存しました");
+      setRevisions(await listRevisions());
+      setNote("バックアップを残しました");
     } catch {
       setNote("バックアップを作れませんでした");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function restore(id: number) {
+    setBusy(true);
+    setNote("");
+    try {
+      const res = await restoreRevision({ data: { id } });
+      if (!res.ok) {
+        setNote(res.error);
+        return;
+      }
+      setPicked(null);
+      await loadList();
+      setNote("その世代に戻しました");
+    } catch {
+      setNote("戻せませんでした");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function when(iso: string) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    return date.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   }
 
   return (
@@ -166,9 +195,22 @@ function Maintain() {
             <p className="portraitNote">
               共用 {counts?.keywords ?? 0}語　確定 {counts?.keeps ?? 0}　絵 {counts?.portraits ?? 0}
             </p>
+            <p className="portraitNote">世代は20件まで。戻せるのは共用の言葉、確定回数、利用回数です。</p>
             <button className="ghost" type="button" disabled={busy} onClick={() => void backup()}>
-              バックアップを保存
+              世代を残して保存
             </button>
+            <ul className="ugcList">
+              {revisions.map((rev) => (
+                <li key={rev.id}>
+                  <button type="button" disabled={busy} onClick={() => void restore(rev.id)}>
+                    <b>
+                      {when(rev.created_at)}　{rev.label}
+                    </b>
+                    <span>共用 {rev.keywords}語。押すとこの時点に戻す</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
             {picked ? (
               <section className="stageBlock">
                 <label className="styleField">
