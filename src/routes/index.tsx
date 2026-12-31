@@ -99,12 +99,6 @@ function Home() {
           </p>
         </div>
 
-        <div className="controls">
-          <span className="screenCount">
-            この画面 <b id="drawCount">0</b> 回
-          </span>
-        </div>
-
         <section className="hand" id="hand" aria-label="引いた6枚の属性カード" />
 
         <section className="summary" aria-live="polite">
@@ -480,10 +474,17 @@ function UsageBoard() {
   return (
     <section className="usage" aria-label="利用状況">
       <div className="label">利用状況</div>
+      <p className="usageDraws">
+        引き直し
+        <span>
+          この画面 <b id="drawCount">0</b>
+        </span>
+        <span>自分 {stats.mine.draws.toLocaleString("ja-JP")}</span>
+        <span>全体 {stats.all.draws.toLocaleString("ja-JP")}</span>
+      </p>
       <div className="usageGrid">
         <div>
           <b>自分</b>
-          <span>引き直し {stats.mine.draws.toLocaleString("ja-JP")}</span>
           <span>
             画像 今日 {mineDay}/{quota.limits.mineDay}
           </span>
@@ -494,7 +495,6 @@ function UsageBoard() {
         </div>
         <div>
           <b>全体</b>
-          <span>引き直し {stats.all.draws.toLocaleString("ja-JP")}</span>
           <span>
             画像 今日 {quota.allDay}/{quota.limits.allDay}
           </span>

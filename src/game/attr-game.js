@@ -285,7 +285,6 @@ var handEl = document.getElementById("hand");
 var comboEl = document.getElementById("combo");
 var metaEl = document.getElementById("comboMeta");
 var drawBtn = document.getElementById("drawBtn");
-var drawCountEl = document.getElementById("drawCount");
 var toastEl = document.getElementById("toast");
 var totalCountEl = document.getElementById("totalCount");
 var catCountEl = document.getElementById("catCount");
@@ -522,7 +521,7 @@ function redrawOne(slot){
   slot.el.style.animationDelay = "0s";
   arrive(slot, 0);
   draws++;
-  drawCountEl.textContent = draws;
+  setDrawCount();
   updateSummary();
   if (window.__attrOnDraw) window.__attrOnDraw();
   else window.__attrDrawsPending = (window.__attrDrawsPending || 0) + 1;
@@ -768,10 +767,14 @@ function setBusy(v){
   Object.keys(modeBtns).forEach(function(key){ modeBtns[key].disabled = v; });
 }
 
+function setDrawCount(){
+  var el = document.getElementById("drawCount");
+  if (el) el.textContent = String(draws);
+}
 function draw(){
   if (busy) return;
   draws++;
-  drawCountEl.textContent = draws;
+  setDrawCount();
   fill();
   if (window.__attrOnDraw) window.__attrOnDraw();
   else window.__attrDrawsPending = (window.__attrDrawsPending || 0) + 1;

@@ -739,12 +739,31 @@ button {
   margin-top: 16px;
   padding: 14px 16px;
 }
+.usageDraws {
+  color: var(--ink);
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 900;
+  display: flex;
+}
+.usageDraws span {
+  color: var(--muted);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.usageDraws b {
+  color: var(--accent);
+}
 .usage .label {
   letter-spacing: 0.3em;
   color: var(--muted);
   margin-bottom: 8px;
   font-size: 11px;
   font-weight: 900;
+}
 }
 .usageNote {
   margin: 0 0 10px;
