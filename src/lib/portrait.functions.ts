@@ -14,10 +14,23 @@ type CardIn = { name: string; cat: string; side: Side; note?: string; noted?: bo
 const SIDES: Side[] = ["omote", "ura", "chaotic"];
 const MODES: Mode[] = ["omote", "ura", "chaotic", "mix"];
 
+function asRedraw(input: { redraw?: string; shift?: boolean }): "" | "same" | "motifs" | "shift" {
+  if (input?.redraw === "same" || input?.redraw === "motifs" || input?.redraw === "shift") return input.redraw;
+  if (input?.shift === true) return "shift";
+  return "";
+}
+
 const globalRef = globalThis as typeof globalThis & {
   __attrPortraitStash?: Map<string, { bytes: Uint8Array; mime: string; url: string }>;
 };
 const stashed = (globalRef.__attrPortraitStash ??= new Map());
+
+export type JobNote = (label: string, weight: number) => void;
+
+function band(note: JobNote | undefined, from: number, to: number): JobNote | undefined {
+  if (!note) return undefined;
+  return (label, weight) => note(label, from + (to - from) * Math.min(1, Math.max(0, weight)));
+}
 
 function startOfJstDay() {
   const shifted = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -677,6 +690,7 @@ async function characterBrief(
   redo: "" | "same" | "shift" = "",
   heldForm: FlavorForm | "" = "",
   heldPattern: ProsePattern | "" = "",
+  note?: JobNote,
 ) {
   const lines = cardLines(cards);
   const sense = writerLine(cards);
@@ -698,7 +712,9 @@ async function characterBrief(
   let switchedFrom: FlavorForm | "" = "";
   let missed = false;
   const deadline = Date.now() + 80_000;
-  for (const temperature of [0.7, 0.45, 0.5, 0.3]) {
+  const temperatures = [0.7, 0.45, 0.5, 0.3];
+  for (let step = 0; step < temperatures.length; step++) {
+    const temperature = temperatures[step];
     if (Date.now() >= deadline) break;
     if (redo !== "same" && active !== "prose" && triesOnForm >= 2) {
       switchedFrom = active;
@@ -708,6 +724,12 @@ async function characterBrief(
       triesOnForm = 0;
     }
     triesOnForm += 1;
+    const flavorLabel = switchedFrom && active === "prose"
+      ? "散文に切り替えています"
+      : missed
+        ? "書き直しています"
+        : "言葉を集めています";
+    note?.(flavorLabel, 0.16 + step * 0.16);
     try {
       const raw = await askBrief(apiKey, briefRequest(formHint, sense, outside, active, prose), temperature);
       const next = keepFlavor(stripPictureNotes(raw));
@@ -790,16 +812,27 @@ function fallbackScene(cards: CardIn[]) {
   };
 }
 
-async function sceneNote(apiKey: string, cards: CardIn[], brief: string, previous = "", redo: "" | "same" | "shift" = "") {
+async function sceneNote(
+  apiKey: string,
+  cards: CardIn[],
+  brief: string,
+  previous = "",
+  redo: "" | "same" | "shift" = "",
+  note?: JobNote,
+) {
   const lines = cardLines(cards);
   const deadline = Date.now() + 40_000;
   let missed = false;
-  for (const temperature of [0.5, 0.2]) {
+  const temperatures = [0.5, 0.2];
+  for (let step = 0; step < temperatures.length; step++) {
+    const temperature = temperatures[step];
     if (Date.now() >= deadline) break;
+    note?.(missed ? "状況を作り直しています" : "場を見ています", 0.22 + step * 0.18);
     try {
       const raw = await askBrief(apiKey, sceneRequest(lines, brief, writerLine(cards, "picture"), previous, redo), temperature);
       const next = keepBrief(stripPictureNotes(raw), cards);
       if (next) {
+        note?.("状況を読み返しています", 0.74);
         return {
           scene: await reviewScene(apiKey, cards, brief, next, redo),
           choice: missed ? "一度目の状況が通らなかったので、作り直しました。" : "",
@@ -810,6 +843,7 @@ async function sceneNote(apiKey: string, cards: CardIn[], brief: string, previou
     }
     missed = true;
   }
+  note?.("場を決めています", 0.9);
   const made = fallbackScene(cards);
   return { scene: made.scene, choice: `状況が作れなかったので、場所は${made.place}にしました。` };
 }
@@ -902,21 +936,43 @@ function flavorRedo(input: { redo?: string; form?: string; pattern?: string }) {
   return { redo, form: redo ? form : "", pattern: redo === "same" ? pattern : "" } as const;
 }
 
+export async function runCharacterText(
+  userId: string,
+  data: { cards: CardIn[]; redo: "" | "same" | "shift"; form: FlavorForm | ""; pattern: ProsePattern | "" },
+  note?: JobNote,
+) {
+  const blocked = blockedName(data.cards);
+  if (blocked) return { ok: false as const, error: blocked };
+  if (!allowText(userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
+  const apiKey = process.env.XAI_API_KEY;
+  if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
+  const made = await characterBrief(apiKey, data.cards, data.redo, data.form, data.pattern, note);
+  note?.("文になりました", 0.96);
+  return { ok: true as const, brief: made.text, form: made.form, pattern: made.pattern, choice: made.choice };
+}
+
 export const writeCharacterText = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: { cards?: CardIn[]; redo?: string; form?: string; pattern?: string }) => ({
     cards: sixCards(input),
     ...flavorRedo(input),
   }))
-  .handler(async ({ data, context }) => {
-    const blocked = blockedName(data.cards);
-    if (blocked) return { ok: false as const, error: blocked };
-    if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
-    const apiKey = process.env.XAI_API_KEY;
-    if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
-    const made = await characterBrief(apiKey, data.cards, data.redo, data.form, data.pattern);
-    return { ok: true as const, brief: made.text, form: made.form, pattern: made.pattern, choice: made.choice };
-  });
+  .handler(async ({ data, context }) => runCharacterText(context.userId, data));
+
+export async function runSceneNote(
+  userId: string,
+  data: { cards: CardIn[]; brief: string; previous: string; redo: "" | "same" | "shift" },
+  note?: JobNote,
+) {
+  const blocked = blockedName(data.cards) || rejectPortraitText("style", data.brief);
+  if (blocked) return { ok: false as const, error: blocked };
+  if (!allowText(userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
+  const apiKey = process.env.XAI_API_KEY;
+  if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
+  const scene = await sceneNote(apiKey, data.cards, data.brief, data.previous, data.redo, note);
+  note?.("状況ができました", 0.96);
+  return { ok: true as const, scene: scene.scene, choice: scene.choice };
+}
 
 export const writeSceneNote = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -927,15 +983,7 @@ export const writeSceneNote = createServerFn({ method: "POST" })
     const previous = redo ? clean(String(input?.previous ?? ""), 700) : "";
     return { cards: sixCards(input), brief, previous, redo };
   })
-  .handler(async ({ data, context }) => {
-    const blocked = blockedName(data.cards) || rejectPortraitText("style", data.brief);
-    if (blocked) return { ok: false as const, error: blocked };
-    if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
-    const apiKey = process.env.XAI_API_KEY;
-    if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
-    const scene = await sceneNote(apiKey, data.cards, data.brief, data.previous, data.redo);
-    return { ok: true as const, scene: scene.scene, choice: scene.choice };
-  });
+  .handler(async ({ data, context }) => runSceneNote(context.userId, data));
 
 function poseRequest(
   lines: string,
@@ -972,17 +1020,22 @@ async function poseLine(
   scene: string,
   previous: string,
   redo: "" | "same" | "shift",
+  note?: JobNote,
 ) {
   const lines = cardLines(cards);
   const hint = `${brief}\n${scene}\n${lines}`;
   const deadline = Date.now() + 40_000;
   let missed = false;
-  for (const temperature of [0.7, 0.4]) {
+  const temperatures = [0.7, 0.4];
+  for (let step = 0; step < temperatures.length; step++) {
+    const temperature = temperatures[step];
     if (Date.now() >= deadline) break;
+    note?.(missed ? "ポーズを作り直しています" : "体勢を探しています", 0.24 + step * 0.2);
     try {
       const raw = await askBrief(apiKey, poseRequest(lines, brief, scene, previous, writerLine(cards, "picture"), redo), temperature);
       const next = keepBrief(stripPictureNotes(raw), cards);
       if (next) {
+        note?.("ポーズを読み返しています", 0.74);
         return {
           pose: await reviewPose(apiKey, cards, brief, scene, next, redo),
           choice: missed ? "一度目のポーズが通らなかったので、作り直しました。" : "",
@@ -993,6 +1046,7 @@ async function poseLine(
     }
     missed = true;
   }
+  note?.("体勢を決めています", 0.9);
   const pose = fallbackPose(hint, previous, redo);
   return { pose, choice: `ポーズが作れなかったので、「${pose.replace(/。$/, "")}」にしました。` };
 }
@@ -1050,6 +1104,22 @@ async function reviewPose(
   }
 }
 
+export async function runPose(
+  userId: string,
+  data: { cards: CardIn[]; brief: string; scene: string; previous: string; redo: "" | "same" | "shift" },
+  note?: JobNote,
+) {
+  const blocked = blockedName(data.cards) || rejectPortraitText("style", data.brief) || rejectPortraitText("style", data.scene);
+  if (blocked) return { ok: false as const, error: blocked };
+  if (poseSpecified(data.brief)) return { ok: true as const, pose: "", skipped: true as const };
+  if (!allowText(userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
+  const apiKey = process.env.XAI_API_KEY;
+  if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
+  const made = await poseLine(apiKey, data.cards, data.brief, data.scene, data.previous, data.redo, note);
+  note?.("ポーズができました", 0.96);
+  return { ok: true as const, pose: made.pose, skipped: false as const, choice: made.choice };
+}
+
 export const writePose = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: { cards?: CardIn[]; brief?: string; scene?: string; previous?: string; redo?: string }) => {
@@ -1064,16 +1134,7 @@ export const writePose = createServerFn({ method: "POST" })
       redo,
     };
   })
-  .handler(async ({ data, context }) => {
-    const blocked = blockedName(data.cards) || rejectPortraitText("style", data.brief) || rejectPortraitText("style", data.scene);
-    if (blocked) return { ok: false as const, error: blocked };
-    if (poseSpecified(data.brief)) return { ok: true as const, pose: "", skipped: true as const };
-    if (!allowText(context.userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
-    const apiKey = process.env.XAI_API_KEY;
-    if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
-    const made = await poseLine(apiKey, data.cards, data.brief, data.scene, data.previous, data.redo);
-    return { ok: true as const, pose: made.pose, skipped: false as const, choice: made.choice };
-  });
+  .handler(async ({ data, context }) => runPose(context.userId, data));
 
 function widerThanWaist(cards: CardIn[]) {
   return cards.some(
@@ -1996,11 +2057,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
     const negative = clean(String(input?.negative ?? ""), 800) || DEFAULT_NEGATIVE;
     const style = clean(String(input?.style ?? ""), 120);
     const detail = ["dense", "usual", "calm", "plain"].includes(String(input?.detail)) ? String(input?.detail) : "usual";
-    const redraw = input?.redraw === "same" || input?.redraw === "motifs" || input?.redraw === "shift"
-      ? input.redraw
-      : input?.shift === true
-        ? "shift"
-        : "";
+    const redraw = asRedraw(input);
     const previousUrl = clean(String(input?.previousUrl ?? ""), 800);
     const clientId = clean(String(input?.clientId ?? ""), 64);
     const brief = clean(String(input?.brief ?? ""), 900);
@@ -2008,7 +2065,25 @@ export const drawPortrait = createServerFn({ method: "POST" })
     const pose = clean(String(input?.pose ?? ""), 300);
     return { cards, mode, negative, style, detail, redraw, previousUrl, clientId, brief, scene, pose };
   })
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data, context }) => runDraw(context.userId, data));
+
+export async function runDraw(
+  userId: string,
+  data: {
+    cards: CardIn[];
+    mode: Mode;
+    negative: string;
+    style: string;
+    detail: string;
+    redraw: "" | "same" | "motifs" | "shift";
+    previousUrl: string;
+    clientId: string;
+    brief: string;
+    scene: string;
+    pose: string;
+  },
+  note?: JobNote,
+) {
     let slotId = 0;
     let done = false;
     let prompt = "";
@@ -2025,12 +2100,13 @@ export const drawPortrait = createServerFn({ method: "POST" })
       ].find(Boolean);
       if (blocked) return { ok: false as const, error: blocked };
 
-      const slot = await takeSlot(context.userId);
+      const slot = await takeSlot(userId);
       if (!slot || slot.ok !== true) {
         return { ok: false as const, error: slot?.error ?? "いまは描けません。もう一度どうぞ。" };
       }
       slotId = slot.id;
 
+      note?.("枠を確認しています", 0.08);
       const apiKey = process.env.XAI_API_KEY;
       if (!apiKey) return { ok: false as const, error: "この環境では絵を生成できません。" };
 
@@ -2039,7 +2115,8 @@ export const drawPortrait = createServerFn({ method: "POST" })
       let editUrl = "";
       const redrawing = data.redraw === "shift" || data.redraw === "motifs";
       if (redrawing) {
-        const stored = stashed.get(context.userId)?.url;
+        note?.("前の絵を見ています", 0.16);
+        const stored = stashed.get(userId)?.url;
         const imageUrl = allowedImageHost(data.previousUrl) ? data.previousUrl : stored;
         const seen = imageUrl ? await strayMotifs(apiKey, imageUrl, data.cards, data.redraw === "motifs") : "";
         if (data.redraw === "motifs") {
@@ -2056,8 +2133,18 @@ export const drawPortrait = createServerFn({ method: "POST" })
       }
 
       let freshDraw = false;
-      brief = data.brief ? stripUnsafeBrief(stripBriefChrome(data.brief)) : (await characterBrief(apiKey, data.cards)).text;
-      scene = data.scene ? stripUnsafeBrief(stripBriefChrome(data.scene)) : (await sceneNote(apiKey, data.cards, brief)).scene;
+      if (data.brief) {
+        brief = stripUnsafeBrief(stripBriefChrome(data.brief));
+        note?.("文章は手元にあります", 0.28);
+      } else {
+        brief = (await characterBrief(apiKey, data.cards, "", "", "", band(note, 0.12, 0.34))).text;
+      }
+      if (data.scene) {
+        scene = stripUnsafeBrief(stripBriefChrome(data.scene));
+        note?.("状況は手元にあります", 0.46);
+      } else {
+        scene = (await sceneNote(apiKey, data.cards, brief, "", "", band(note, 0.34, 0.52))).scene;
+      }
       if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
       const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";
       negative = unbanAsked(data.cards, negative);
@@ -2077,6 +2164,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
         redrawing,
         Boolean(data.redraw),
       );
+      note?.("線を結んでいます", 0.6);
       const imageBody: Record<string, unknown> = {
         model: "grok-imagine-image-2.0",
         prompt,
@@ -2087,6 +2175,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
       };
       if (editUrl) imageBody.image = { url: editUrl, type: "image_url" };
       let res: Response | undefined;
+      note?.("描いています", 0.72);
       try {
         res = await fetch("https://api.x.ai/v1/images/generations", {
           method: "POST",
@@ -2098,6 +2187,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
           body: JSON.stringify(imageBody),
         });
         if (editUrl && res && res.status === 400) {
+          note?.("描き直しています", 0.84);
           delete imageBody.image;
           freshDraw = true;
           res = await fetch("https://api.x.ai/v1/images/generations", {
@@ -2133,7 +2223,8 @@ export const drawPortrait = createServerFn({ method: "POST" })
           scene,
         };
       }
-      const shareable = await stashImage(context.userId, url);
+      const shareable = await stashImage(userId, url);
+      note?.("画像を受け取っています", 0.94);
       await addPortraitUse(data.clientId);
       done = true;
       return {
@@ -2152,7 +2243,77 @@ export const drawPortrait = createServerFn({ method: "POST" })
     } finally {
       if (!done && slotId) await releaseSlot(slotId);
     }
-  });
+}
+
+export function parseJob(kind: unknown, input: {
+  cards?: CardIn[];
+  redo?: string;
+  form?: string;
+  pattern?: string;
+  brief?: string;
+  previous?: string;
+  scene?: string;
+  pose?: string;
+  mode?: string;
+  negative?: string;
+  style?: string;
+  detail?: string;
+  shift?: boolean;
+  redraw?: string;
+  previousUrl?: string;
+  clientId?: string;
+}) {
+  if (kind === "brief") {
+    return { kind: "brief" as const, data: { cards: sixCards(input), ...flavorRedo(input) } };
+  }
+  if (kind === "scene") {
+    const brief = clean(String(input?.brief ?? ""), 900);
+    if (!brief) throw new Error("先に文章を作ってください");
+    const redo: "" | "same" | "shift" = input?.redo === "same" || input?.redo === "shift" ? input.redo : "";
+    return {
+      kind: "scene" as const,
+      data: { cards: sixCards(input), brief, previous: redo ? clean(String(input?.previous ?? ""), 700) : "", redo },
+    };
+  }
+  if (kind === "pose") {
+    const brief = clean(String(input?.brief ?? ""), 900);
+    if (!brief) throw new Error("先に文章を作ってください");
+    const redo: "" | "same" | "shift" = input?.redo === "same" || input?.redo === "shift" ? input.redo : "";
+    return {
+      kind: "pose" as const,
+      data: {
+        cards: sixCards(input),
+        brief,
+        scene: clean(String(input?.scene ?? ""), 700),
+        previous: clean(String(input?.previous ?? ""), 300),
+        redo,
+      },
+    };
+  }
+  if (kind === "draw") {
+    const mode = MODES.includes(input?.mode as Mode) ? (input.mode as Mode) : null;
+    const cards = sixCards(input);
+    if (!mode) throw new Error("手札が揃っていません");
+    const redraw = asRedraw(input);
+    return {
+      kind: "draw" as const,
+      data: {
+        cards,
+        mode,
+        negative: clean(String(input?.negative ?? ""), 800) || DEFAULT_NEGATIVE,
+        style: clean(String(input?.style ?? ""), 120),
+        detail: ["dense", "usual", "calm", "plain"].includes(String(input?.detail)) ? String(input.detail) : "usual",
+        redraw,
+        previousUrl: clean(String(input?.previousUrl ?? ""), 800),
+        clientId: clean(String(input?.clientId ?? ""), 64),
+        brief: clean(String(input?.brief ?? ""), 900),
+        scene: clean(String(input?.scene ?? ""), 700),
+        pose: clean(String(input?.pose ?? ""), 300),
+      },
+    };
+  }
+  throw new Error("不明な作業です");
+}
 
 function allowedImageHost(url: string) {
   try {

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { GROK_PROVIDERS, getBearerToken, signIn } from "@/lib/auth/client";
@@ -6,11 +6,13 @@ import { SignInGate, SignedIn, UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { cancelKeep, cancelMinus, confirmKeeps, listKeeps, recordMinus, setTermsOff } from "@/lib/keeps.functions";
 import { addSharedKeyword, listSharedKeywords, removeSharedKeyword } from "@/lib/shared-keywords.functions";
-import { drawPortrait, portraitQuota, writeCharacterText, writePose, writeSceneNote } from "@/lib/portrait.functions";
+import { portraitQuota } from "@/lib/portrait.functions";
+import { streamJob, type JobPulse } from "@/lib/job-stream";
 import { recordDraw, usageStats } from "@/lib/usage.functions";
 import { DEFAULT_NEGATIVE } from "@/lib/portrait-negative";
 import { poseSpecified } from "@/lib/portrait-pose";
 import { bootAttrGame } from "../game/attr-game.js";
+import { mountManaPool } from "../game/mana-pool";
 import "../game/attr-game.css";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -169,73 +171,52 @@ function RevealedImage({ url }: { url: string }) {
   );
 }
 
-function GachaVeil({ kind }: { kind: ChargeKind }) {
-  const image = kind.endsWith("image");
+function GachaVeil({ kind, pulse }: { kind: ChargeKind; pulse: JobPulse | null }) {
   const burst = kind.startsWith("burst");
   const full = kind.startsWith("full");
-  const steps = image
-    ? ["姿を探しています", "マナが揺れています", "線を結んでいます"]
-    : ["言葉を集めています", "マナが揺れています", "文にしています"];
-  const [step, setStep] = useState(0);
-  const [pour, setPour] = useState(0);
-  const [pouring, setPouring] = useState(false);
-  const [ripples, setRipples] = useState<{ id: number; x: number; y: number }[]>([]);
-  const pourTimer = useState({ id: 0 })[0];
+  const reduce = useReducedMotion();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fullRef = useRef(full);
+  const levelRef = useRef(pulse?.level ?? 0.06);
+  fullRef.current = full;
+  const level = full ? 1 : pulse?.level ?? levelRef.current;
+  levelRef.current = level;
+  const phrase = full ? "充電完了" : pulse?.label || "マナを集めています";
   useEffect(() => {
-    if (burst || full) return;
-    const id = window.setInterval(() => setStep((n) => (n + 1) % steps.length), image ? 2400 : 1500);
-    return () => window.clearInterval(id);
-  }, [burst, full, image, steps.length]);
-  useEffect(() => {
-    if (burst || full) return;
-    const id = window.setInterval(() => setPour((n) => (n <= 0.02 ? 0 : n - 0.035)), 160);
-    return () => window.clearInterval(id);
-  }, [burst, full]);
-  function tap(event: PointerEvent<HTMLDivElement>) {
-    if (burst || full) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const id = Date.now() + Math.random();
-    setRipples((list) => [...list.slice(-6), { id, x: event.clientX - box.left, y: event.clientY - box.top }]);
-    window.setTimeout(() => setRipples((list) => list.filter((ripple) => ripple.id !== id)), 700);
-    setPour((n) => Math.min(1, n + 0.18));
-    setPouring(true);
-    window.clearTimeout(pourTimer.id);
-    pourTimer.id = window.setTimeout(() => setPouring(false), 640);
-    window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind: "tap" } }));
-  }
+    const canvas = canvasRef.current;
+    if (!canvas || reduce || burst) return;
+    return mountManaPool(canvas, {
+      isFull: () => fullRef.current,
+      levelOf: () => levelRef.current,
+    }) ?? undefined;
+  }, [burst, reduce]);
   return (
     <div
-      className={"gachaVeil" + (image ? " image" : "") + (burst ? " burst" : "") + (full ? " full" : "")}
+      className={"gachaVeil" + (kind.endsWith("image") ? " image" : "") + (burst ? " burst" : "") + (full ? " full" : "")}
       role="status"
-      onPointerDown={tap}
     >
       {burst ? null : (
-        <>
-          {ripples.map((ripple) => (
-            <span key={ripple.id} className="manaRipple" style={{ left: ripple.x, top: ripple.y }} />
-          ))}
-          <span className="gachaCore">
-            <span className="seal" aria-hidden="true">
-              <i className="sealRing a" />
-              <i className="sealRing b" />
-              <i className="sealRing c" />
-              <span className="sparks">
-                <i style={{ ["--a" as string]: "0deg" }} />
-                <i style={{ ["--a" as string]: "45deg" }} />
-                <i style={{ ["--a" as string]: "90deg" }} />
-                <i style={{ ["--a" as string]: "135deg" }} />
-                <i style={{ ["--a" as string]: "180deg" }} />
-                <i style={{ ["--a" as string]: "225deg" }} />
-                <i style={{ ["--a" as string]: "270deg" }} />
-                <i style={{ ["--a" as string]: "315deg" }} />
-              </span>
-              <span className="manaWell" style={{ ["--pour" as string]: full ? "1" : String(pour) }}>
-                <span className="manaFill" />
-              </span>
+        <span className="gachaCore">
+          <span className="seal" aria-hidden="true">
+            <i className="sealRing a" />
+            <i className="sealRing b" />
+            <i className="sealRing c" />
+            <span className="sparks">
+              <i style={{ ["--a" as string]: "0deg" }} />
+              <i style={{ ["--a" as string]: "45deg" }} />
+              <i style={{ ["--a" as string]: "90deg" }} />
+              <i style={{ ["--a" as string]: "135deg" }} />
+              <i style={{ ["--a" as string]: "180deg" }} />
+              <i style={{ ["--a" as string]: "225deg" }} />
+              <i style={{ ["--a" as string]: "270deg" }} />
+              <i style={{ ["--a" as string]: "315deg" }} />
             </span>
-            <p>{full ? "充電完了" : pouring ? "マナを注いでいます" : steps[step]}</p>
+            <span className="manaWell" style={{ ["--pour" as string]: String(level) }}>
+              {reduce ? <span className="manaFill" /> : <canvas ref={canvasRef} className="manaGl" />}
+            </span>
           </span>
-        </>
+          <p>{phrase}</p>
+        </span>
       )}
     </div>
   );
@@ -1032,6 +1013,7 @@ function Portrait() {
   const [kept, setKept] = useState(0);
   const [lit, setLit] = useState(false);
   const [charge, setCharge] = useState<null | ChargeKind>(null);
+  const [pulse, setPulse] = useState<JobPulse | null>(null);
   const [revealAt, setRevealAt] = useState(0);
 
   useLayoutEffect(() => {
@@ -1107,18 +1089,22 @@ function Portrait() {
   }
   function gachaStart(kind: "text" | "image") {
     if (calmMotion()) return;
+    setPulse({ level: 0.06, label: kind === "image" ? "姿を探しています" : "言葉を集めています" });
     setCharge(kind);
     window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind: kind === "image" ? "start-image" : "start-text" } }));
   }
   function gachaStop() {
     setCharge(null);
+    setPulse(null);
     window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind: "stop" } }));
   }
   async function gachaOpen(kind: "text" | "image") {
     if (calmMotion()) {
       setCharge(null);
+      setPulse(null);
       return;
     }
+    setPulse({ level: 1, label: "充電完了" });
     setCharge(kind === "image" ? "full-image" : "full-text");
     await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 980 : 680));
     setCharge(kind === "image" ? "burst-image" : "burst-text");
@@ -1197,9 +1183,11 @@ function Portrait() {
     clearSplash();
     gachaStart("text");
     try {
-      const res = await writeCharacterText({
-        data: { cards: live.cards, redo, form: redo ? briefForm : "", pattern: redo === "same" ? briefPattern : "" },
-      });
+      const res = await streamJob<{ ok: boolean; error?: string; brief: string; form?: string; pattern?: string }>(
+        "brief",
+        { cards: live.cards, redo, form: redo ? briefForm : "", pattern: redo === "same" ? briefPattern : "" },
+        setPulse,
+      );
       if (!res?.ok) {
         gachaStop();
         splash(slot, reasonFrom(res) || "文章を作れませんでした。もう一度どうぞ。");
@@ -1239,7 +1227,11 @@ function Portrait() {
     clearSplash();
     gachaStart("text");
     try {
-      const res = await writeSceneNote({ data: { cards: live.cards, brief, previous: redo ? (scene ?? "") : "", redo } });
+      const res = await streamJob<{ ok: boolean; error?: string; scene: string }>(
+        "scene",
+        { cards: live.cards, brief, previous: redo ? (scene ?? "") : "", redo },
+        setPulse,
+      );
       if (!res?.ok) {
         gachaStop();
         splash(slot, reasonFrom(res) || "状況を作れませんでした。もう一度どうぞ。");
@@ -1269,9 +1261,11 @@ function Portrait() {
     clearSplash();
     gachaStart("text");
     try {
-      const res = await writePose({
-        data: { cards: live.cards, brief, scene, previous: redo ? (pose ?? "") : "", redo },
-      });
+      const res = await streamJob<{ ok: boolean; error?: string; pose: string; skipped?: boolean }>(
+        "pose",
+        { cards: live.cards, brief, scene, previous: redo ? (pose ?? "") : "", redo },
+        setPulse,
+      );
       if (!res?.ok) {
         gachaStop();
         splash(slot, reasonFrom(res) || "ポーズを作れませんでした。もう一度どうぞ。");
@@ -1329,21 +1323,25 @@ function Portrait() {
     clearSplash();
     gachaStart("image");
     try {
-      const res = await drawPortrait({
-        data: {
-          cards: source.cards,
-          mode: source.mode,
-          negative,
-          style,
-          detail,
-          redraw,
-          previousUrl: redraw ? (url ?? "") : "",
-          clientId: keepClientId(),
-          brief,
-          scene,
-          pose: pose ?? "",
-        },
-      });
+      const res = await streamJob<{
+        ok: boolean;
+        error?: string;
+        url?: string;
+        prompt?: string;
+        negative?: string;
+      }>("draw", {
+        cards: source.cards,
+        mode: source.mode,
+        negative,
+        style,
+        detail,
+        redraw,
+        previousUrl: redraw ? (url ?? "") : "",
+        clientId: keepClientId(),
+        brief,
+        scene,
+        pose: pose ?? "",
+      }, setPulse);
       if (!res || typeof res.ok !== "boolean") {
         gachaStop();
         splash(slot, reasonFrom(res) || "絵を出せませんでした。理由を受け取れませんでした。");
@@ -1357,8 +1355,8 @@ function Portrait() {
         window.dispatchEvent(new CustomEvent("attr-usage"));
       } else {
         await gachaOpen("image");
-        setUrl(res.url);
-        setPrompt(res.prompt);
+        setUrl(res.url ?? null);
+        setPrompt(res.prompt ?? null);
         setDrawn(source);
         setDrawnBrief(brief);
         setCaption(postText(source.cards.map((c) => c.name), brief));
@@ -1421,7 +1419,7 @@ function Portrait() {
 
   return (
     <section className="portrait" aria-label="キャラのイラスト">
-      {charge ? <GachaVeil kind={charge} /> : null}
+      {charge ? <GachaVeil kind={charge} pulse={pulse} /> : null}
       <ol className="stages" aria-label="絵までの段階">
         {stages.filter((stage) => !stage.skip).map((stage) => {
           const state = stage.skip
