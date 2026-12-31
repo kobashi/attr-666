@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type PointerEvent } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { GROK_PROVIDERS, getBearerToken, signIn } from "@/lib/auth/client";
 import { SignInGate, SignedIn, UserButton } from "@/lib/auth/gates";
@@ -136,14 +137,35 @@ function inkParts(text: string) {
 }
 
 function InkText({ text, scene }: { text: string; scene?: boolean }) {
+  const reduce = useReducedMotion();
   return (
     <p className={"stageText reveal" + (scene ? " scene" : "")}>
       {inkParts(text).map((part, index) => (
-        <span key={`${index}-${part}`} className="inkLine" style={{ animationDelay: `${Math.min(index, 8) * 0.14}s` }}>
+        <motion.span
+          key={`${index}-${part}`}
+          className="inkLine"
+          initial={reduce ? false : { opacity: 0, y: 18, filter: "blur(8px) brightness(2.4)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px) brightness(1)" }}
+          transition={{ duration: 0.9, delay: reduce ? 0 : Math.min(index, 8) * 0.14, ease: [0.16, 0.8, 0.24, 1] }}
+        >
           {part}
-        </span>
+        </motion.span>
       ))}
     </p>
+  );
+}
+
+function RevealedImage({ url }: { url: string }) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.span
+      className="develop reveal"
+      initial={reduce ? false : { opacity: 0, scale: 0.92, filter: "brightness(2.8) saturate(0.35)" }}
+      animate={{ opacity: 1, scale: 1, filter: "brightness(1) saturate(1)" }}
+      transition={{ duration: 1.25, ease: [0.12, 0.8, 0.2, 1] }}
+    >
+      <img src={url} alt="引いた属性から描いたキャラ" />
+    </motion.span>
   );
 }
 
@@ -1575,11 +1597,7 @@ function Portrait() {
             {near("draw")}
           </>
         ) : null}
-        {url ? (
-          <span key={url} className="develop reveal">
-            <img src={url} alt="引いた属性から描いたキャラ" />
-          </span>
-        ) : null}
+        {url ? <RevealedImage key={url} url={url} /> : null}
         {prompt ? (
           <details className="negBox">
             <summary>使ったプロンプト</summary>

@@ -1686,17 +1686,10 @@ details[open] summary:after {
 }
 .inkLine {
   display: block;
-  opacity: 0;
-  animation: inkRise 0.95s cubic-bezier(0.16, 0.8, 0.24, 1) forwards;
-}
-@keyframes inkRise {
-  0% { opacity: 0; transform: translateY(22px); filter: blur(8px) brightness(2.6); letter-spacing: 0.22em; }
-  46% { opacity: 1; filter: blur(0) brightness(1.45); letter-spacing: 0.08em; }
-  100% { opacity: 1; transform: none; filter: none; letter-spacing: inherit; }
 }
 .portrait img.reveal,
 .develop img {
-  animation: imagePull 1.45s cubic-bezier(0.12, 0.8, 0.2, 1);
+  animation: none;
 }
 .develop {
   position: relative;
@@ -1722,15 +1715,6 @@ details[open] summary:after {
   0% { opacity: 1; }
   38% { opacity: 0.72; }
   100% { opacity: 0; }
-}
-@keyframes textPull {
-  0% { opacity: 0; transform: translateY(12px) scale(0.98); filter: brightness(2.2); }
-  100% { opacity: 1; transform: none; filter: none; }
-}
-@keyframes imagePull {
-  0% { opacity: 0; transform: scale(0.9); filter: brightness(3.2) saturate(0.2); }
-  28% { opacity: 1; transform: scale(1.03); filter: brightness(1.7) saturate(0.7); }
-  100% { opacity: 1; transform: none; filter: none; }
 }
 .gachaVeil {
   position: absolute;
