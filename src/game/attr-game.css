@@ -875,6 +875,32 @@ summary:after {
 details[open] summary:after {
   content: "−";
 }
+.deckBreak {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.deckBreak li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.deckBreak b {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+}
+.deckBreak .total {
+  border-top: 1px solid var(--line);
+  margin-top: 2px;
+  padding-top: 8px;
+}
 .deck {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 18px 22px;

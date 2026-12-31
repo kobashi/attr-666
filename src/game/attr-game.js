@@ -286,7 +286,6 @@ var drawBtn = document.getElementById("drawBtn");
 var toastEl = document.getElementById("toast");
 var totalCountEl = document.getElementById("totalCount");
 var catCountEl = document.getElementById("catCount");
-var deckSummaryEl = document.getElementById("deckSummary");
 var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 var slots = [];   // {el, card, keep}
@@ -1258,12 +1257,43 @@ function appendDeck(deck, data, side, opts){
     start += baseNames.length;
   });
 }
-function appendDeckHeading(deck, title, sub){
+function appendDeckHeading(deck, title){
   var h = document.createElement("h2");
-  h.innerHTML = esc(title) + "<span>" + esc(sub) + "</span>";
+  h.textContent = title;
   deck.appendChild(h);
 }
-function addedSuffix(count){ return count ? "＋追加" + count + "種" : ""; }
+function sideName(side){
+  return side === "chaotic" ? "カオティック" : SIDE_LABEL[side];
+}
+function renderBreakdown(on){
+  var list = document.getElementById("deckBreak");
+  if (!list) return;
+  list.replaceChildren();
+  on.forEach(function(side){
+    var li = document.createElement("li");
+    var name = document.createElement("span");
+    name.textContent = sideName(side);
+    var count = document.createElement("b");
+    var extra = customCards[side].length;
+    count.textContent = String(SIZE[side]) + (extra ? "＋" + extra : "");
+    li.appendChild(name);
+    li.appendChild(count);
+    list.appendChild(li);
+  });
+  if (on.length > 1){
+    var total = document.createElement("li");
+    total.className = "total";
+    var name = document.createElement("span");
+    name.textContent = "全体";
+    var count = document.createElement("b");
+    var base = on.reduce(function(sum, side){ return sum + SIZE[side]; }, 0);
+    var extra = on.reduce(function(sum, side){ return sum + customCards[side].length; }, 0);
+    count.textContent = String(base) + (extra ? "＋" + extra : "");
+    total.appendChild(name);
+    total.appendChild(count);
+    list.appendChild(total);
+  }
+}
 function countTerms(){
   var onN = 0;
   var offN = 0;
@@ -1292,18 +1322,9 @@ function renderDeck(opts){
   var deck = document.getElementById("deck");
   deck.innerHTML = "";
   var on = activeList();
-  var added = customCountForMode();
-  if (on.length > 1){
-    var bits = on.map(function(side){ return (side === "chaotic" ? "カオティック" : SIDE_LABEL[side]) + SIZE[side]; });
-    var base = on.reduce(function(sum, side){ return sum + SIZE[side]; }, 0);
-    deckSummaryEl.textContent = "デッキ一覧 ― " + bits.join("＋") + "（全" + base + "属性" + addedSuffix(added) + "）";
-  }
+  renderBreakdown(on);
   on.forEach(function(side){
-    if (on.length === 1){
-      deckSummaryEl.textContent = (side === "omote" ? "デッキ一覧" : (side === "chaotic" ? "カオティック" : SIDE_LABEL[side]) + "デッキ一覧") + " ― 全" + SIZE[side] + "属性" + addedSuffix(customCards[side].length);
-    } else {
-      appendDeckHeading(deck, (side === "chaotic" ? "カオティック" : SIDE_LABEL[side]) + "デッキ", "全" + SIZE[side] + "属性" + addedSuffix(customCards[side].length));
-    }
+    if (on.length > 1) appendDeckHeading(deck, sideName(side) + "デッキ");
     appendDeck(deck, DECKS[side], side, opts);
   });
   if (!deck.querySelector(".catHead")){

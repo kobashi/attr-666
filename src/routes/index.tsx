@@ -104,7 +104,8 @@ function Home() {
         <Portrait />
 
         <details id="deckDetails">
-          <summary id="deckSummary">デッキ一覧 ― 全1913属性</summary>
+          <summary id="deckSummary">デッキ一覧</summary>
+          <ul className="deckBreak" id="deckBreak" />
           <DeckFilter />
           <div className="deck" id="deck" />
         </details>
