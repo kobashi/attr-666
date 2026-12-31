@@ -353,9 +353,8 @@ function buildSlots(){
     btn.innerHTML =
       '<span class="sheet">' +
         '<span class="face front">' +
-          '<span class="keep">KEEP</span>' +
-          '<span class="top"><span class="no"></span><span class="side"></span><span class="pip"></span></span>' +
-          '<span class="cat"></span>' +
+          '<span class="keep" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 10V8a4 4 0 0 1 8 0v2h1.2A1.8 1.8 0 0 1 19 11.8v7.4A1.8 1.8 0 0 1 17.2 21H6.8A1.8 1.8 0 0 1 5 19.2v-7.4A1.8 1.8 0 0 1 6.8 10H8zm2 0h4V8a2 2 0 0 0-4 0v2z"/></svg></span>' +
+          '<span class="top"><span class="no"></span><span class="cat"></span></span>' +
           '<span class="attr"></span>' +
           '<span class="group"></span>' +
         '</span>' +

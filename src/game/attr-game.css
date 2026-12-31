@@ -386,9 +386,7 @@ button {
   }
   .hand .keep {
     top: 8px;
-    right: 6px;
-    padding: 2px 8px;
-    transform: none;
+    right: 8px;
   }
 }
 .slot {
@@ -492,9 +490,10 @@ button {
 }
 .top {
   z-index: 1;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
-  min-height: 18px;
+  min-height: 22px;
+  padding: 0 20px 0 6px;
   display: flex;
   position: relative;
 }
@@ -510,33 +509,16 @@ button {
   font-size: 11px;
   font-weight: 900;
 }
-.card.is-custom .side {
-  display: none;
-}
-.pip {
-  background: var(--hue);
-  border-radius: 2px;
-  flex: none;
-  width: 9px;
-  height: 9px;
-  transform: rotate(45deg);
-}
-.side {
-  display: none;
-}
 .cat {
   z-index: 1;
-  letter-spacing: 0.05em;
-  max-width: 100%;
+  letter-spacing: 0.04em;
+  max-width: calc(100% - 22px);
   color: var(--hue);
-  border: 1px solid color-mix(in srgb, var(--hue) 50%, transparent);
-  background: color-mix(in srgb, var(--hue) 9%, transparent);
-  border-radius: 999px;
-  margin: 12px auto 0;
-  padding: 3px 9px;
+  margin: 0;
   font-size: 11px;
   font-weight: 900;
-  line-height: 1.45;
+  line-height: 1.35;
+  text-align: center;
   position: relative;
 }
 .attr {
@@ -579,19 +561,21 @@ button {
 }
 .keep {
   z-index: 2;
-  background: var(--gold);
-  color: #2a1e00;
-  letter-spacing: 0.18em;
+  color: var(--gold);
   opacity: 0;
   pointer-events: none;
-  padding: 4px 34px;
-  font-size: 11px;
-  font-weight: 900;
+  width: 18px;
+  height: 18px;
   transition: opacity 0.2s;
   position: absolute;
-  top: 34px;
-  right: -30px;
-  transform: rotate(38deg);
+  top: 12px;
+  right: 12px;
+}
+.keep svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  display: block;
 }
 .card[aria-pressed="true"] .front {
   outline: 3px solid var(--gold);
