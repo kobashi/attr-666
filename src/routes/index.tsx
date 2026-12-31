@@ -124,6 +124,26 @@ function Home() {
   );
 }
 
+function GachaVeil({ kind }: { kind: "text" | "image" | "burst-text" | "burst-image" }) {
+  const image = kind === "image" || kind === "burst-image";
+  const burst = kind === "burst-text" || kind === "burst-image";
+  return (
+    <div className={"gachaVeil" + (image ? " image" : "") + (burst ? " burst" : "")} role="status">
+      {burst ? null : (
+        <>
+          <span className="sparks" aria-hidden="true">
+            <i /><i /><i /><i /><i /><i /><i /><i />
+          </span>
+          <span className="gachaCore">
+            <span className="orb" aria-hidden="true" />
+            <p>{image ? "絵を引いています" : "言葉を引いています"}</p>
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Who() {
   const { user, isPending } = useCurrentUserState();
   if (isPending) return <div className="who whoSkel" aria-hidden="true" />;
@@ -909,6 +929,7 @@ function Portrait() {
   const [detail, setDetail] = useState<(typeof DETAIL_LEVELS)[number][0]>("usual");
   const [kept, setKept] = useState(0);
   const [lit, setLit] = useState(false);
+  const [charge, setCharge] = useState<null | "text" | "image" | "burst-text" | "burst-image">(null);
 
   useLayoutEffect(() => {
     let sig = "";
@@ -978,6 +999,29 @@ function Portrait() {
     setHint(null);
   }
 
+  function calmMotion() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function gachaStart(kind: "text" | "image") {
+    if (calmMotion()) return;
+    setCharge(kind);
+    window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind: kind === "image" ? "start-image" : "start-text" } }));
+  }
+  function gachaStop() {
+    setCharge(null);
+    window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind: "stop" } }));
+  }
+  async function gachaOpen(kind: "text" | "image") {
+    if (calmMotion()) {
+      setCharge(null);
+      return;
+    }
+    setCharge(kind === "image" ? "burst-image" : "burst-text");
+    window.dispatchEvent(new CustomEvent("attr-reveal", { detail: { kind } }));
+    await new Promise((resolve) => window.setTimeout(resolve, kind === "image" ? 520 : 280));
+    setCharge(null);
+  }
+
   function splash(
     at: NonNullable<typeof errorAt>,
     message: string,
@@ -1034,14 +1078,17 @@ function Portrait() {
     setJob(slot);
     setBusy(true);
     clearSplash();
+    gachaStart("text");
     try {
       const res = await writeCharacterText({
         data: { cards: live.cards, redo, form: redo ? briefForm : "", pattern: redo === "same" ? briefPattern : "" },
       });
       if (!res?.ok) {
+        gachaStop();
         splash(slot, reasonFrom(res) || "文章を作れませんでした。もう一度どうぞ。");
         return;
       }
+      await gachaOpen("text");
       setBrief(res.brief);
       setBriefForm(res.form ?? "");
       setBriefPattern(res.pattern ?? "");
@@ -1055,6 +1102,7 @@ function Portrait() {
         );
       }
     } catch (e) {
+      gachaStop();
       setError(failMessage(e, "文章を作れませんでした。もう一度どうぞ。"));
       setErrorAt(slot);
     } finally {
@@ -1072,15 +1120,19 @@ function Portrait() {
     setJob(slot);
     setBusy(true);
     clearSplash();
+    gachaStart("text");
     try {
       const res = await writeSceneNote({ data: { cards: live.cards, brief, previous: redo ? (scene ?? "") : "", redo } });
       if (!res?.ok) {
+        gachaStop();
         splash(slot, reasonFrom(res) || "状況を作れませんでした。もう一度どうぞ。");
         return;
       }
+      await gachaOpen("text");
       setScene(res.scene);
       setPose(null);
     } catch (e) {
+      gachaStop();
       setError(failMessage(e, "状況を作れませんでした。もう一度どうぞ。"));
       setErrorAt(slot);
     } finally {
@@ -1098,16 +1150,21 @@ function Portrait() {
     setJob(slot);
     setBusy(true);
     clearSplash();
+    gachaStart("text");
     try {
       const res = await writePose({
         data: { cards: live.cards, brief, scene, previous: redo ? (pose ?? "") : "", redo },
       });
       if (!res?.ok) {
+        gachaStop();
         splash(slot, reasonFrom(res) || "ポーズを作れませんでした。もう一度どうぞ。");
         return;
       }
+      if (res.skipped) gachaStop();
+      else await gachaOpen("text");
       setPose(res.skipped ? null : res.pose);
     } catch (e) {
+      gachaStop();
       setError(failMessage(e, "ポーズを作れませんでした。もう一度どうぞ。"));
       setErrorAt(slot);
     } finally {
@@ -1153,6 +1210,7 @@ function Portrait() {
     setJob(slot);
     setBusy(true);
     clearSplash();
+    gachaStart("image");
     try {
       const res = await drawPortrait({
         data: {
@@ -1170,15 +1228,18 @@ function Portrait() {
         },
       });
       if (!res || typeof res.ok !== "boolean") {
+        gachaStop();
         splash(slot, reasonFrom(res) || "絵を出せませんでした。理由を受け取れませんでした。");
         window.dispatchEvent(new CustomEvent("attr-usage"));
         return;
       }
       if (!res.ok) {
+        gachaStop();
         splash(slot, reasonFrom(res) || "絵を出せませんでした。もう一度どうぞ。");
         if (res.prompt) setPrompt(res.prompt);
         window.dispatchEvent(new CustomEvent("attr-usage"));
       } else {
+        await gachaOpen("image");
         setUrl(res.url);
         setPrompt(res.prompt);
         setDrawn(source);
@@ -1193,6 +1254,7 @@ function Portrait() {
         window.dispatchEvent(new CustomEvent("attr-usage"));
       }
     } catch (e) {
+      gachaStop();
       splash(slot, failMessage(e, "絵を出せませんでした。もう一度どうぞ。"));
       window.dispatchEvent(new CustomEvent("attr-usage"));
     } finally {
@@ -1242,6 +1304,7 @@ function Portrait() {
 
   return (
     <section className="portrait" aria-label="キャラのイラスト">
+      {charge ? <GachaVeil kind={charge} /> : null}
       <ol className="stages" aria-label="絵までの段階">
         {stages.filter((stage) => !stage.skip).map((stage) => {
           const state = stage.skip
@@ -1286,7 +1349,7 @@ function Portrait() {
         }
       >
         <div className="stageBlock">
-          {brief ? <p className="stageText">{brief}</p> : null}
+          {brief ? <p key={brief} className="stageText reveal">{brief}</p> : null}
           {brief ? (
             <div className="redoPair" aria-label="文章の作り直し">
               <button className="ghost" type="button" disabled={busy} onClick={() => void writeBrief("same")}>
@@ -1315,7 +1378,7 @@ function Portrait() {
         </div>
         {brief ? (
           <div className="stageBlock">
-            {scene ? <p className="stageText scene">{scene}</p> : null}
+            {scene ? <p key={scene} className="stageText scene reveal">{scene}</p> : null}
             {scene ? (
               <div className="redoPair" aria-label="状況の作り直し">
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeScene("same")}>
@@ -1337,7 +1400,7 @@ function Portrait() {
         ) : null}
         {brief && scene && poseNeeded ? (
           <div className="stageBlock">
-            {pose ? <p className="stageText scene">{pose}</p> : null}
+            {pose ? <p key={pose} className="stageText scene reveal">{pose}</p> : null}
             {pose ? (
               <div className="redoPair" aria-label="ポーズの作り直し">
                 <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
@@ -1417,7 +1480,7 @@ function Portrait() {
             {near("draw")}
           </>
         ) : null}
-        {url ? <img src={url} alt="引いた属性から描いたキャラ" /> : null}
+        {url ? <img key={url} className="reveal" src={url} alt="引いた属性から描いたキャラ" /> : null}
         {prompt ? (
           <details className="negBox">
             <summary>使ったプロンプト</summary>

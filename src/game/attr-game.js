@@ -1620,4 +1620,64 @@ var echoBtn = document.getElementById("echo");
 if (echoBtn) echoBtn.addEventListener("click", restoreEcho);
 var cutBtn = document.getElementById("cutPrompt");
 if (cutBtn) cutBtn.addEventListener("click", cutDeck);
+var chargeWanted = false;
+var chargeNodes = null;
+function stopChargeNodes(){
+  if (!chargeNodes) return;
+  var nodes = chargeNodes;
+  chargeNodes = null;
+  try {
+    var t = nodes.ctx.currentTime;
+    nodes.amp.gain.cancelScheduledValues(t);
+    nodes.amp.gain.setValueAtTime(0.02, t);
+    nodes.amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    nodes.osc.stop(t + 0.08);
+  } catch (e) {}
+}
+function stopCharge(){
+  chargeWanted = false;
+  stopChargeNodes();
+}
+function playCharge(image){
+  stopChargeNodes();
+  chargeWanted = true;
+  whenRunning(function(ctx){
+    if (!chargeWanted) return;
+    var osc = ctx.createOscillator();
+    var amp = ctx.createGain();
+    var t = ctx.currentTime;
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(image ? 174 : 294, t);
+    osc.frequency.linearRampToValueAtTime(image ? 466 : 494, t + (image ? 12 : 6));
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.exponentialRampToValueAtTime(image ? 0.045 : 0.028, t + 0.35);
+    osc.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start(t);
+    chargeNodes = { osc: osc, amp: amp, ctx: ctx };
+  });
+}
+function playReveal(image){
+  stopCharge();
+  whenRunning(function(ctx){
+    if (image){
+      chime(ctx, 523.25, 0.55, 0.07, 0);
+      chime(ctx, 659.25, 0.6, 0.06, 0.06);
+      chime(ctx, 783.99, 0.66, 0.06, 0.12);
+      chime(ctx, 1046.5, 0.72, 0.05, 0.18);
+      chime(ctx, 1568, 0.48, 0.035, 0.26);
+      return;
+    }
+    chime(ctx, 659.25, 0.3, 0.05, 0);
+    chime(ctx, 880, 0.36, 0.04, 0.07);
+  });
+}
+window.addEventListener("attr-reveal", function(e){
+  var kind = e.detail && e.detail.kind;
+  if (kind === "start-image") playCharge(true);
+  else if (kind === "start-text") playCharge(false);
+  else if (kind === "image") playReveal(true);
+  else if (kind === "text") playReveal(false);
+  else stopCharge();
+});
 }
