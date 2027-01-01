@@ -1581,60 +1581,40 @@ const OPEN_GAZES = [
   "a direct calm stare",
   "looking toward a nearby lamp or screen at eye level",
 ];
-const OPEN_FACES = [
-  "a plain face, not an idol face",
-  "a tired face",
-  "a soft unstyled face",
-  "an awkward face",
-  "a calm unremarkable face",
-  "a sharp face only if it is not pretty by default",
-  "a round face with a small mouth",
-  "a long face and heavy-lidded eyes",
-  "an asymmetric face, brows not matched",
-  "freckles and a broad nose",
-  "narrow eyes and a flat expression",
-  "a lined face that reads as older, not youthful",
-];
-const SIDE_FACES = [
-  "a supporting-cast face, plain and easy to forget",
-  "a comic-relief face, not handsome",
-  "an extra's face, uneven and unstyled",
-  "a tired background face with no protagonist glow",
-  "a face with a big nose or small eyes, not a beauty",
-  "a mob face, ordinary and slightly awkward",
-];
-const LEAD_FACES = [
-  "a lead face with one specific feature, not a generic beauty",
-  "a protagonist face that is readable, not a masterpiece poster",
-  "a main-character face, clear but not idol-perfect",
-];
-const LEAD_KEYS = ["主人公", "ヒロイン", "正ヒロイン", "王子", "王女", "勇者", "魔王", "エース", "センター"];
-const SIDE_KEYS = ["脇役", "モブ", "死亡枠", "噛ませ犬", "当て馬", "お荷物", "ネタ枠", "失敗作", "モブ顔", "不幸"];
 
-function faceCast(cards: CardIn[], hint: string) {
+function faceCast(cards: CardIn[], hint: string, previous = "") {
   const text = `${hint}\n${cards.map((card) => card.name).join("\n")}`;
-  const lead = LEAD_KEYS.some((key) => text.includes(key));
-  const side = SIDE_KEYS.some((key) => text.includes(key));
-  if (side && !lead) return `Face role from the text: side character. ${roll(SIDE_FACES)}.`;
-  if (lead && !side) return `Face role from the text: lead. ${roll(LEAD_FACES)}.`;
-  return `No role is named. Do not assume a masterpiece lead. ${roll([...SIDE_FACES, ...OPEN_FACES])}.`;
+  const named = faceCards(cards).map((card) => card.name);
+  const blank = /無表情|無感情|無愛想|クーデレ|塩顔|ダウナー/.test(text);
+  const pretty = /美形|美人|イケメン|美女|アイドル|王子|王女|ヒロイン|主人公/.test(text);
+  const brow = roll(["high brows", "low straight brows", "uneven brows", "thin arched brows", "thick brows"]);
+  const eye = roll(["narrow eyes", "wide-set eyes", "heavy-lidded eyes", "small sharp eyes", "large calm eyes", "almond eyes"]);
+  const nose = roll(["a short nose", "a straight nose", "a broad nose", "a long nose"]);
+  const mouth = roll(["a small mouth", "a thin mouth", "a wide mouth", "a closed mouth"]);
+  const jaw = roll(["a round jaw", "a long jaw", "a square jaw", "a soft jaw"]);
+  const skin = roll(["matte skin", "freckled skin", "even pale skin", "warm skin"]);
+  const air = blank
+    ? "a blank expression"
+    : pretty
+      ? roll(["a beautiful face", "a handsome face", "a composed beautiful face"])
+      : roll(["a blank expression", "a slight smile", "a tired look", "a beautiful face", "an ordinary face", "a sharp face"]);
+  const keep = named.length ? ` Keep these readable: ${named.join(", ")}.` : "";
+  const differ = previous ? " Not the same arrangement as before." : "";
+  return `${brow}, ${eye}, ${nose}, ${mouth}, ${jaw}, ${skin}, ${air}.${keep}${differ}`;
 }
 
-const POSTER_FACE =
-  /symmetr|idol|glossy|key visual|masterpiece|poster|perfect beaut|sparkling|porcelain|doll face|huge eyes|large anime|左右対称|偶像|キービジュ|マスターピース|美形|光沢|大きな瞳|キラキラ/i;
-
-function faceRole(cards: CardIn[], brief: string) {
-  const text = `${brief}\n${cards.map((card) => card.name).join("\n")}`;
-  const lead = LEAD_KEYS.some((key) => text.includes(key));
-  const side = SIDE_KEYS.some((key) => text.includes(key));
-  if (side && !lead) return "脇の顔。看板の美形にするな。覚えにくい普通さか、形の癖を一つ。";
-  if (lead && !side) return "主役の顔。完成された美形にはしない。他の顔と分ける特徴を一つだけ強く。";
-  return "役は無い。脇の顔から入れ。看板の美形にするな。";
+function faceRole(cards: CardIn[]) {
+  const named = faceCards(cards).map((card) => card.name);
+  if (named.length) {
+    return `属性が顔を指名している。それは残せ: ${named.join("、")}。指名のない部品だけを、毎回違う組み合わせにしろ。無表情でも美形でもよい。`;
+  }
+  return "顔の指名は無い。無表情、美形、地味、癖のある顔のどれでもよい。眉、目、鼻、口、輪郭が毎回同じにならない具体的な一文にしろ。";
 }
 
 function faceDraftOk(text: string) {
-  if (!text || POSTER_FACE.test(text)) return false;
-  return /brow|eye|nose|mouth|jaw|asym|skin|眉|目|鼻|口|輪郭|肌/i.test(text);
+  if (!text || /no role is named|do not assume a masterpiece/i.test(text)) return false;
+  const parts = text.match(/brow|eye|nose|mouth|jaw|skin|expression|smile|blank|beautiful|handsome|眉|目|鼻|口|輪郭|肌|無表情|美形/gi);
+  return (parts?.length ?? 0) >= 2;
 }
 
 function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string, redo: "" | "same" | "shift" = "") {
@@ -1648,10 +1628,10 @@ function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string
   return [
     "この人の顔を、絵へ渡す英文の一文で組み立てろ。",
     "眉の高さ、目の大きさ、鼻、口、輪郭、左右のずれを一つ、肌の仕上げ、をその一文に入れろ。",
-    faceRole(cards, brief),
-    named ? `指名された目やメイクは残し、その周りを組み立てろ: ${named}` : "目の形は既定のアニメ目に戻すな。",
-    "左右対称な大きな瞳、光沢、偶像、キービジュアル、ポスターの主人公は書くな。",
-    "服、ポーズ、場所、心情は書くな。",
+    faceRole(cards),
+    named ? `指名された目、表情、メイクは残し、その周りの部品を替えろ: ${named}` : "目の形を、毎回同じアニメ目に戻すな。",
+    "無表情も美形も、結果としてあってよい。禁止の説明は書くな。",
+    "服、ポーズ、場所、心情、役の解説は書くな。",
     steer,
     previous ? `前回: ${previous}` : "",
     writerLine(cards, "picture"),
@@ -1667,10 +1647,10 @@ function faceReviewAsk(draft: string, cards: CardIn[]) {
   const named = faceCards(cards).map((card) => card.name).join("、");
   return [
     "次の顔の文を読め。",
-    "左右対称な偶像、光沢のあるキービジュアル、ポスターの主人公に戻っていたら、その文は捨てて、具体的で看板ではない顔に書き直せ。",
-    "眉、目、鼻、口、輪郭、左右のずれ、肌の仕上げが欠けていたら補え。",
-    named ? `指名された目やメイクは残す: ${named}` : "",
-    "すでに部品が具体的で、看板の美形でなければ、文をそのまま返せ。",
+    "役の説明や、禁止の文だけなら捨てて、眉、目、鼻、口、輪郭、肌が分かる一文に書き直せ。",
+    "無表情や美形はそのまま残してよい。美形だから捨てるな。",
+    named ? `指名された目、表情、メイクは残す: ${named}` : "",
+    "すでに部品が二つ以上あれば、文をそのまま返せ。",
     "英文の一文だけを返せ。",
     `文: ${draft}`,
   ]
@@ -1690,7 +1670,7 @@ async function buildFace(
   note?.("顔を決めています", 0.5);
   const take = async (prompt: string) => {
     try {
-      const raw = await askBrief(apiKey, prompt, 0.4);
+      const raw = await askBrief(apiKey, prompt, 0.7);
       return clean(stripUnsafeBrief(stripBriefChrome(raw)).replace(/\s+/g, " "), 320);
     } catch {
       return "";
@@ -1702,7 +1682,7 @@ async function buildFace(
     const reviewed = await take(faceReviewAsk(draft || "empty", cards));
     draft = faceDraftOk(reviewed) ? reviewed : "";
   }
-  return draft || faceCast(cards, `${brief}\n${scene}`);
+  return draft || faceCast(cards, `${brief}\n${scene}`, previous);
 }
 
 export async function runFace(
@@ -2237,7 +2217,7 @@ function promptFor(
   return [
     banLine,
     "One clothed adult, large in the frame, the only subject. The background is only the place behind them.",
-    face ? `Face. Build only this face. Not a masterpiece, not an idol, not a key visual: ${face}` : "",
+    face ? `Face. Draw this face. A blank expression or a beautiful face is fine when the text says so: ${face}` : "",
     taste,
     "Every keyword is a trait of this person. Follow the Japanese notes. Do not split a word into an object, or turn a temperament into another person, a monster, or a machine.",
     `意味: ${drawBrief(cards)}`,
