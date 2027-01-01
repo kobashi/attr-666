@@ -1859,12 +1859,14 @@ function stopChargeNodes(){
   chargeNodes = null;
   try {
     var t = nodes.ctx.currentTime;
-    nodes.amp.gain.cancelScheduledValues(t);
-    nodes.amp.gain.setValueAtTime(0.02, t);
-    nodes.amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-    nodes.osc.stop(t + 0.14);
-    (nodes.extra || []).forEach(function(extra){
-      try { extra.stop(t + 0.14); } catch (err) {}
+    if (nodes.amp){
+      nodes.amp.gain.cancelScheduledValues(t);
+      nodes.amp.gain.setValueAtTime(0.02, t);
+      nodes.amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    }
+    [nodes.osc].concat(nodes.extra || []).forEach(function(osc){
+      if (!osc) return;
+      try { osc.stop(t + 0.2); } catch (err) {}
     });
   } catch (e) {}
 }
@@ -1891,47 +1893,50 @@ function playCharge(image){
   chargeWanted = true;
   whenRunning(function(ctx){
     if (!chargeWanted) return;
-    var now = ctx.currentTime;
     var master = ctx.createGain();
-    master.gain.setValueAtTime(0.0001, now);
-    master.gain.exponentialRampToValueAtTime(image ? 0.18 : 0.14, now + 1.1);
+    master.gain.setValueAtTime(0.62, ctx.currentTime);
     master.connect(ctx.destination);
-    function bed(freq, type, gain){
-      var osc = ctx.createOscillator();
-      var amp = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, now);
-      amp.gain.setValueAtTime(gain, now);
-      osc.connect(amp);
-      amp.connect(master);
-      osc.start(now);
-      return { osc: osc, amp: amp };
-    }
-    var root = bed(image ? 174.61 : 261.63, "sine", 0.34);
-    var fifth = bed(image ? 261.63 : 392, "triangle", 0.1);
-    var air = bed(image ? 349.23 : 523.25, "sine", 0.0008);
-    root.osc.frequency.linearRampToValueAtTime(image ? 246.94 : 349.23, now + 16);
-    fifth.osc.frequency.linearRampToValueAtTime(image ? 369.99 : 523.25, now + 16);
-    air.osc.frequency.linearRampToValueAtTime(image ? 493.88 : 659.25, now + 16);
-    air.amp.gain.exponentialRampToValueAtTime(image ? 0.09 : 0.06, now + 9);
-    var scale = image
-      ? [392, 493.88, 587.33, 659.25, 783.99, 987.77]
-      : [523.25, 659.25, 783.99, 987.77, 1174.66];
+    var bass = image ? [146.83, 174.61, 196, 174.61] : [196, 220, 246.94, 220];
+    var high = image
+      ? [440, 523.25, 587.33, 659.25, 783.99]
+      : [523.25, 659.25, 783.99, 880, 1046.5];
     var step = 0;
-    var gap = image ? 0.72 : 0.5;
     function tick(){
       if (!chargeWanted) return;
-      var freq = scale[step % scale.length];
-      var lift = Math.min(step, 14) * 0.004;
-      chimeTo(ctx, master, freq, 0.28, 0.1 + lift, 0);
-      if (step % 4 === 3) chimeTo(ctx, master, freq * 1.5, 0.36, 0.07 + lift, 0.06);
+      var beat = step % 8;
+      if (beat === 0 || beat === 4){
+        var low = bass[(step / 4 | 0) % bass.length];
+        pluck(ctx, master, low, 0.34, beat === 0 ? 0.07 : 0.045, 0);
+      }
+      var freq = high[step % high.length];
+      chimeTo(ctx, master, freq, beat % 2 ? 0.16 : 0.22, beat === 0 ? 0.045 : 0.07, beat === 0 ? 0.04 : 0);
+      if (beat === 6) chimeTo(ctx, master, freq * 1.5, 0.18, 0.035, 0.08);
       step += 1;
-      gap = Math.max(image ? 0.2 : 0.16, gap * 0.93);
+      var gap = Math.max(0.34, 0.58 * Math.pow(0.992, step));
       chargeTimer = setTimeout(tick, gap * 1000);
     }
     tick();
-    chargeNodes = { osc: root.osc, amp: master, ctx: ctx, extra: [fifth.osc, air.osc] };
+    chargeNodes = { osc: null, amp: master, ctx: ctx, extra: [] };
   });
+}
+function pluck(ctx, dest, freq, dur, gain, delay){
+  var t = ctx.currentTime + (delay || 0);
+  var osc = ctx.createOscillator();
+  var filter = ctx.createBiquadFilter();
+  var amp = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(freq, t);
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(Math.max(240, freq * 4), t);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(90, freq * 1.2), t + dur);
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(filter);
+  filter.connect(amp);
+  amp.connect(dest);
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
 }
 function playReveal(image){
   stopCharge();

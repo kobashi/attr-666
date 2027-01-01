@@ -247,6 +247,25 @@ function rollFlavorForm(): FlavorForm {
   return forms[Math.floor(Math.random() * forms.length)] ?? "prose";
 }
 
+function rollFormalForm(avoid?: FlavorForm): FlavorForm {
+  const forms: FlavorForm[] = [
+    "hokku",
+    "senryu",
+    "tanka",
+    "sonnet",
+    "zekku",
+    "goose",
+    "rap",
+    "riddle",
+    "dodoitsu",
+    "chant",
+    "graffiti",
+    "catch",
+  ];
+  const pool = avoid ? forms.filter((form) => form !== avoid) : forms;
+  return pool[Math.floor(Math.random() * pool.length)] ?? "hokku";
+}
+
 function pickFlavorForm(avoid?: FlavorForm): FlavorForm {
   if (!avoid) return rollFlavorForm();
   for (let i = 0; i < 8; i += 1) {
@@ -691,12 +710,21 @@ async function characterBrief(
   heldForm: FlavorForm | "" = "",
   heldPattern: ProsePattern | "" = "",
   note?: JobNote,
+  shape: "" | "prose" | "formal" = "",
 ) {
   const lines = cardLines(cards);
   const sense = writerLine(cards);
   const outside = Math.random() < 0.5;
   let active: FlavorForm =
-    redo === "same" && heldForm ? heldForm : redo === "shift" ? pickFlavorForm(heldForm || undefined) : pickFlavorForm();
+    redo === "same" && heldForm
+      ? heldForm
+      : shape === "prose"
+        ? "prose"
+        : shape === "formal"
+          ? rollFormalForm(redo === "shift" ? heldForm || undefined : undefined)
+          : redo === "shift"
+            ? pickFlavorForm(heldForm || undefined)
+            : pickFlavorForm();
   let prose = active === "prose" ? assignProse(cards, redo === "same" && heldPattern ? heldPattern : undefined) : null;
   const hintFor = (form: FlavorForm) =>
     shortForm(form)
@@ -929,16 +957,17 @@ const FLAVOR_FORMS = [
 ] as const;
 const PROSE_PATTERNS = ["question", "break", "rhetoric", "omit", "order", "line"] as const;
 
-function flavorRedo(input: { redo?: string; form?: string; pattern?: string }) {
+function flavorRedo(input: { redo?: string; form?: string; pattern?: string; shape?: string }) {
   const redo: "" | "same" | "shift" = input?.redo === "same" || input?.redo === "shift" ? input.redo : "";
   const form = (FLAVOR_FORMS as readonly string[]).includes(input?.form ?? "") ? (input.form as FlavorForm) : "";
   const pattern = (PROSE_PATTERNS as readonly string[]).includes(input?.pattern ?? "") ? (input.pattern as ProsePattern) : "";
-  return { redo, form: redo ? form : "", pattern: redo === "same" ? pattern : "" } as const;
+  const shape = input?.shape === "prose" || input?.shape === "formal" ? input.shape : "";
+  return { redo, form: redo ? form : "", pattern: redo === "same" ? pattern : "", shape } as const;
 }
 
 export async function runCharacterText(
   userId: string,
-  data: { cards: CardIn[]; redo: "" | "same" | "shift"; form: FlavorForm | ""; pattern: ProsePattern | "" },
+  data: { cards: CardIn[]; redo: "" | "same" | "shift"; form: FlavorForm | ""; pattern: ProsePattern | ""; shape: "" | "prose" | "formal" },
   note?: JobNote,
 ) {
   const blocked = blockedName(data.cards);
@@ -946,7 +975,7 @@ export async function runCharacterText(
   if (!allowText(userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
   const apiKey = process.env.XAI_API_KEY;
   if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
-  const made = await characterBrief(apiKey, data.cards, data.redo, data.form, data.pattern, note);
+  const made = await characterBrief(apiKey, data.cards, data.redo, data.form, data.pattern, note, data.shape);
   note?.("文になりました", 0.96);
   return { ok: true as const, brief: made.text, form: made.form, pattern: made.pattern, choice: made.choice };
 }
@@ -2616,6 +2645,7 @@ export function parseJob(kind: unknown, input: {
   redo?: string;
   form?: string;
   pattern?: string;
+  shape?: string;
   brief?: string;
   previous?: string;
   scene?: string;

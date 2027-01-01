@@ -1029,6 +1029,7 @@ function Portrait() {
   const [url, setUrl] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [brief, setBrief] = useState<string | null>(null);
+  const [briefShape, setBriefShape] = useState<"" | "prose" | "formal">("");
   const [briefForm, setBriefForm] = useState("");
   const [briefPattern, setBriefPattern] = useState("");
   const [scene, setScene] = useState<string | null>(null);
@@ -1269,7 +1270,7 @@ function Portrait() {
     try {
       const res = await streamJob<{ ok: boolean; error?: string; brief: string; form?: string; pattern?: string }>(
         "brief",
-        { cards: live.cards, redo, form: redo ? briefForm : "", pattern: redo === "same" ? briefPattern : "" },
+        { cards: live.cards, redo, form: redo ? briefForm : "", pattern: redo === "same" ? briefPattern : "", shape: briefShape },
         setPulse,
       );
       if (!res?.ok) {
@@ -1689,6 +1690,17 @@ function Portrait() {
         }
       >
         <div className="stageBlock">
+          <div className="stylePresets" role="group" aria-label="文章の形">
+            <button type="button" className="ghost" aria-pressed={briefShape === ""} disabled={busy} onClick={() => setBriefShape("")}>
+              おまかせ
+            </button>
+            <button type="button" className="ghost" aria-pressed={briefShape === "prose"} disabled={busy} onClick={() => setBriefShape("prose")}>
+              散文
+            </button>
+            <button type="button" className="ghost" aria-pressed={briefShape === "formal"} disabled={busy} onClick={() => setBriefShape("formal")}>
+              形式
+            </button>
+          </div>
           {brief ? (
             <div data-reveal="brief">
               <InkText key={brief} text={brief} />
