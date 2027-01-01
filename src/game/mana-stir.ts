@@ -138,31 +138,33 @@ void main(){
   o = vec4(col, smoothstep(.5,.5-2.*px,R));
 }`;
 
-// 境界線だけを3数にする。色の重心は使わない。
+// 指の周囲だけを見る。色の重心は使わない。
 // r: 長さ  g: 折れ  b: 法線の向き
 const PROBE = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
-uniform sampler2D uTex; uniform float uLevel;
+uniform sampler2D uTex; uniform float uLevel; uniform vec2 uFocus; uniform float uSpan;
 void main(){
   float len = 0., fold = 0.;
   vec2 dir = vec2(0.);
-  const int N = 16;
+  const int N = 32;
+  float cell = uSpan / float(N);
+  float step = max(cell * .55, 1. / 256.);
   for(int y = 0; y < N; y++){
     for(int x = 0; x < N; x++){
-      vec2 p = (vec2(x, y) + 0.5) / float(N);
-      if(p.y > uLevel) continue;
+      vec2 p = uFocus + (vec2(x, y) + 0.5) * cell - uSpan * 0.5;
+      if(p.y > uLevel || length(p - 0.5) > 0.49) continue;
       vec2 g = vec2(
-        texture(uTex, p + vec2(.012, 0.)).r - texture(uTex, p - vec2(.012, 0.)).r,
-        texture(uTex, p + vec2(0., .012)).r - texture(uTex, p - vec2(0., .012)).r
+        texture(uTex, p + vec2(step, 0.)).r - texture(uTex, p - vec2(step, 0.)).r,
+        texture(uTex, p + vec2(0., step)).r - texture(uTex, p - vec2(0., step)).r
       );
       float mag = length(g);
       float on = smoothstep(.05, .22, mag);
       if(on < .01) continue;
-      vec2 q = p + vec2(.028, .018);
+      vec2 q = p + vec2(cell, cell * .65);
       vec2 h = vec2(
-        texture(uTex, q + vec2(.012, 0.)).r - texture(uTex, q - vec2(.012, 0.)).r,
-        texture(uTex, q + vec2(0., .012)).r - texture(uTex, q - vec2(0., .012)).r
+        texture(uTex, q + vec2(step, 0.)).r - texture(uTex, q - vec2(step, 0.)).r,
+        texture(uTex, q + vec2(0., step)).r - texture(uTex, q - vec2(0., step)).r
       );
       float mag2 = length(h);
       float turn = 0.;
@@ -175,7 +177,7 @@ void main(){
       dir += g * on;
     }
   }
-  float length01 = clamp(len / 22., 0., 1.);
+  float length01 = clamp(len / 30., 0., 1.);
   float fold01 = clamp(fold / max(len, 1.) * 3.2, 0., 1.);
   float aim = atan(dir.y, dir.x) / 6.2831853 + .5;
   o = vec4(length01, fold01, aim, 1.);
@@ -406,10 +408,13 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     finger.path.push(at(e));
   };
   const up = (e: PointerEvent) => {
-    if (!fingers.has(e.pointerId)) return;
+    const finger = fingers.get(e.pointerId);
+    if (!finger) return;
+    const end = finger.path.at(-1);
+    const spot = { x: end?.x ?? finger.x, y: end?.y ?? finger.y };
     fingers.delete(e.pointerId);
     wakeSound();
-    strike();
+    strike(spot);
   };
   surface.style.touchAction = "none";
   surface.addEventListener("pointerdown", down);
@@ -465,7 +470,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (sound && sound.ctx.state !== "running") sound.ctx.resume().catch(() => {});
   }
 
-  function sampleShape(level: number) {
+  function sampleShape(level: number, spot: { x: number; y: number }) {
     if (!probe || !ear) return false;
     gl!.useProgram(probe.prog);
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, ear.f);
@@ -474,18 +479,20 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
     gl!.uniform1i(probe.loc("uTex"), 0);
     gl!.uniform1f(probe.loc("uLevel"), level);
+    gl!.uniform2f(probe.loc("uFocus"), spot.x, spot.y);
+    gl!.uniform1f(probe.loc("uSpan"), 0.28);
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
     gl!.readPixels(0, 0, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, ear.pix);
     return true;
   }
 
-  function strike() {
+  function strike(spot: { x: number; y: number }) {
     if (!sound) return;
     let length = 0.4,
       fold = 0.35,
       aim = 0.5;
     try {
-      if (sampleShape(shown) && ear && ear.pix[3] > 0) {
+      if (sampleShape(shown, spot) && ear && ear.pix[3] > 0) {
         length = ear.pix[0] / 255;
         fold = ear.pix[1] / 255;
         aim = ear.pix[2] / 255;
