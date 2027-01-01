@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { parseJob, runCharacterText, runDraw, runExtra, runPose, runReference, runSceneNote, type JobNote } from "@/lib/portrait.functions";
+import { parseJob, runCharacterText, runDraw, runExtra, runFace, runPose, runReference, runSceneNote, type JobNote } from "@/lib/portrait.functions";
 
 function stream(work: (note: JobNote) => Promise<unknown>) {
   const encoder = new TextEncoder();
@@ -48,6 +48,7 @@ export const Route = createFileRoute("/api/progress")({
             if (job.kind === "brief") return runCharacterText(userId, job.data, note);
             if (job.kind === "scene") return runSceneNote(userId, job.data, note);
             if (job.kind === "pose") return runPose(userId, job.data, note);
+            if (job.kind === "face") return runFace(userId, job.data, note);
             if (job.kind === "extra") return runExtra(userId, job.data, note);
             if (job.kind === "reference") return runReference(userId, job.data, note);
             return runDraw(userId, job.data, note);

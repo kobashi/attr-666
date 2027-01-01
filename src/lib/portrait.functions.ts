@@ -1637,8 +1637,14 @@ function faceDraftOk(text: string) {
   return /brow|eye|nose|mouth|jaw|asym|skin|眉|目|鼻|口|輪郭|肌/i.test(text);
 }
 
-function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string) {
+function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string, redo: "" | "same" | "shift" = "") {
   const named = faceCards(cards).map((card) => card.name).join("、");
+  const steer =
+    redo === "same"
+      ? "前回と同じ顔立ちの方向を保て。眉や目の種類は残し、大きさ、高さ、左右のずれだけを替えろ。文は写すな。"
+      : redo === "shift"
+        ? "前回とは別の顔立ちにしろ。眉、目、鼻、口、輪郭を替えろ。前回の形容は使うな。"
+        : "";
   return [
     "この人の顔を、絵へ渡す英文の一文で組み立てろ。",
     "眉の高さ、目の大きさ、鼻、口、輪郭、左右のずれを一つ、肌の仕上げ、をその一文に入れろ。",
@@ -1646,7 +1652,8 @@ function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string
     named ? `指名された目やメイクは残し、その周りを組み立てろ: ${named}` : "目の形は既定のアニメ目に戻すな。",
     "左右対称な大きな瞳、光沢、偶像、キービジュアル、ポスターの主人公は書くな。",
     "服、ポーズ、場所、心情は書くな。",
-    previous ? `前回の顔とは別の部品にしろ。前回: ${previous}` : "",
+    steer,
+    previous ? `前回: ${previous}` : "",
     writerLine(cards, "picture"),
     "英文の一文だけを返せ。",
     `フレーバー。顔の部品以外は写すな: ${brief}`,
@@ -1671,7 +1678,15 @@ function faceReviewAsk(draft: string, cards: CardIn[]) {
     .join("\n");
 }
 
-async function buildFace(apiKey: string, cards: CardIn[], brief: string, scene: string, previous: string, note?: JobNote) {
+async function buildFace(
+  apiKey: string,
+  cards: CardIn[],
+  brief: string,
+  scene: string,
+  previous: string,
+  note?: JobNote,
+  redo: "" | "same" | "shift" = "",
+) {
   note?.("顔を決めています", 0.5);
   const take = async (prompt: string) => {
     try {
@@ -1681,13 +1696,29 @@ async function buildFace(apiKey: string, cards: CardIn[], brief: string, scene: 
       return "";
     }
   };
-  let draft = await take(faceAsk(cards, brief, scene, previous));
+  let draft = await take(faceAsk(cards, brief, scene, previous, redo));
   if (!faceDraftOk(draft)) {
     note?.("顔を読み返しています", 0.55);
     const reviewed = await take(faceReviewAsk(draft || "empty", cards));
     draft = faceDraftOk(reviewed) ? reviewed : "";
   }
   return draft || faceCast(cards, `${brief}\n${scene}`);
+}
+
+export async function runFace(
+  userId: string,
+  data: { cards: CardIn[]; brief: string; scene: string; previous: string; redo: "" | "same" | "shift" },
+  note?: JobNote,
+) {
+  const blocked =
+    blockedName(data.cards) || rejectPortraitText("style", data.brief) || rejectPortraitText("style", data.scene);
+  if (blocked) return { ok: false as const, error: blocked };
+  if (!allowText(userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
+  const apiKey = process.env.XAI_API_KEY;
+  if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
+  const text = await buildFace(apiKey, data.cards, data.brief, data.scene, data.previous, note, data.redo);
+  note?.("顔ができました", 0.96);
+  return { ok: true as const, text, choice: "" };
 }
 const OPEN_RENDERS = [
   "1990s cel, flat color, hard shadow",
@@ -2431,10 +2462,9 @@ export async function runDraw(
       }
       if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
       const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";
-      const keepFace = data.faceStep && (data.redraw === "same" || data.redraw === "motifs") && data.face ? data.face : "";
       const face = !data.faceStep
         ? ""
-        : keepFace || (await buildFace(apiKey, data.cards, brief, scene, data.redraw === "shift" ? data.face : "", note));
+        : data.face || (await buildFace(apiKey, data.cards, brief, scene, "", note));
       const referenceUrl = data.redraw === "same" || !allowedImageHost(data.referenceUrl) ? "" : data.referenceUrl;
       negative = unbanAsked(data.cards, negative);
       prompt = promptFor(
@@ -2606,6 +2636,21 @@ export function parseJob(kind: unknown, input: {
         brief,
         scene: clean(String(input?.scene ?? ""), 700),
         previous: clean(String(input?.previous ?? ""), 300),
+        redo,
+      },
+    };
+  }
+  if (kind === "face") {
+    const brief = clean(String(input?.brief ?? ""), 900);
+    if (!brief) throw new Error("先に文章を作ってください");
+    const redo: "" | "same" | "shift" = input?.redo === "same" || input?.redo === "shift" ? input.redo : "";
+    return {
+      kind: "face" as const,
+      data: {
+        cards: sixCards(input),
+        brief,
+        scene: clean(String(input?.scene ?? ""), 700),
+        previous: redo ? clean(String(input?.previous ?? ""), 320) : "",
         redo,
       },
     };

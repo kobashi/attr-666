@@ -988,6 +988,9 @@ function Portrait() {
     | "pose"
     | "poseSame"
     | "poseShift"
+    | "face"
+    | "faceSame"
+    | "faceShift"
     | "coord"
     | "coordSame"
     | "coordShift"
@@ -1038,6 +1041,9 @@ function Portrait() {
     | "pose"
     | "poseSame"
     | "poseShift"
+    | "face"
+    | "faceSame"
+    | "faceShift"
     | "coord"
     | "coordSame"
     | "coordShift"
@@ -1345,6 +1351,40 @@ function Portrait() {
     } catch (e) {
       gachaStop();
       setError(failMessage(e, "ポーズを作れませんでした。もう一度どうぞ。"));
+      setErrorAt(slot);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function writeFace(redo: "" | "same" | "shift" = "") {
+    const live = readHand();
+    const slot = redo === "same" ? "faceSame" : redo === "shift" ? "faceShift" : "face";
+    if (!brief || !scene || live.cards.length !== 6) {
+      splash(slot, "先に文章と状況を作ってください。");
+      return;
+    }
+    setJob(slot);
+    setBusy(true);
+    clearSplash();
+    gachaStart("text");
+    try {
+      const res = await streamJob<{ ok: boolean; error?: string; text: string }>(
+        "face",
+        { cards: live.cards, brief, scene, previous: redo ? face : "", redo },
+        setPulse,
+      );
+      if (!res?.ok || !res.text) {
+        gachaStop();
+        splash(slot, reasonFrom(res) || "顔を作れませんでした。もう一度どうぞ。");
+        return;
+      }
+      await gachaOpen("text", "face");
+      setFace(res.text);
+      setFaceOn(true);
+    } catch (e) {
+      gachaStop();
+      setError(failMessage(e, "顔を作れませんでした。もう一度どうぞ。"));
       setErrorAt(slot);
     } finally {
       setBusy(false);
@@ -1783,6 +1823,28 @@ function Portrait() {
                 </button>
               </div>
             </div>
+            {faceOn ? (
+              <div className="stageBlock" data-reveal="face">
+                {face ? <InkText key={face} text={face} scene /> : null}
+                {face ? (
+                  <div className="redoPair" aria-label="顔の作り直し">
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeFace("same")}>
+                      {busy && job === "faceSame" ? "同じ顔立ちで作り直しています…" : "同じ顔立ちで作り直す"}
+                    </button>
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeFace("shift")}>
+                      {busy && job === "faceShift" ? "別の顔立ちにしています…" : "別の顔立ちにする"}
+                    </button>
+                  </div>
+                ) : (
+                  <button className="draw" type="button" disabled={busy} onClick={() => void writeFace()}>
+                    {busy && job === "face" ? "顔を組み立てています…" : "顔を組み立てる"}
+                  </button>
+                )}
+                {near("face")}
+                {near("faceSame")}
+                {near("faceShift")}
+              </div>
+            ) : null}
             <div className="styleField">
               <span>足すもの</span>
               <div className="stylePresets" role="group" aria-label="絵に足すもの">
@@ -1872,7 +1934,7 @@ function Portrait() {
                 <button className="draw" type="button" disabled={busy} onClick={() => void writeReference()}>
                   {busy && job === "reference" ? "参照画像を作っています…" : refUrl ? "参照画像を作り直す" : "参照画像を作る"}
                 </button>
-                <p className="portraitNote">絵の回数を使います。描くときにこの画像を重ねます。</p>
+                <p className="portraitNote">人物ではなく、コーデ・アクセサリー・装備の見本です。描くときにこの見本を重ね、色や柄や小物を人物へ移します。絵の回数を使います。</p>
                 {near("reference")}
               </div>
             ) : null}
