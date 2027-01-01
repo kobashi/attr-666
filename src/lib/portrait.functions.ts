@@ -675,6 +675,43 @@ function tightFlavor(text: string, form: FlavorForm) {
   return lines.length === 14 && lines.every((line) => line.length <= 28) && flat.length >= 40 && flat.length <= 320;
 }
 
+function formMiss(text: string, form: FlavorForm) {
+  const lines = flavorLines(text);
+  const flat = text.replace(/\s+/g, "");
+  const long = (max: number) => lines.some((line) => line.length > max);
+  if (form === "hokku" || form === "senryu") {
+    if (lines.length !== 3) return "三行だけに直せ。多い行は捨て、足りなければ一行を足せ。";
+    if (long(18) || flat.length > 42) return "各行は十八字まで、全体は四十二字までに削れ。説明は足すな。";
+  } else if (form === "tanka") {
+    if (lines.length !== 5) return "五行だけに直せ。";
+    if (long(20) || flat.length > 70) return "各行は二十字までに削れ。解説は足すな。";
+  } else if (form === "zekku") {
+    const parts = zekkuParts(text);
+    if (parts.verse.length !== 4 || !parts.verse.every(fiveKanji)) return "先の四行は、各行を漢字五字だけに直せ。かな、句読点、記号は入れるな。";
+    if (parts.reading.length !== 4 || parts.extra) return "空行のあとに書き下しを四行だけ置け。見出しは付けるな。";
+  } else if (form === "goose") {
+    if (lines.length < 2 || lines.length > 4) return "二行から四行に直せ。";
+    if (long(24) || flat.length > 80 || flat.length < 12) return "各行は二十四字まで。節の繰り返しは残し、説明は削れ。";
+  } else if (form === "rap") {
+    if (lines.length !== 4) return "四行だけに直せ。";
+    if (long(32) || flat.length > 120 || flat.length < 16) return "各行は三十二字まで。韻は残し、説明は削れ。";
+  } else if (form === "riddle") {
+    return "問いを一行か二行にし、最後は疑問の形にしろ。答えも見出しも書くな。";
+  } else if (form === "dodoitsu") {
+    if (lines.length !== 4) return "四行だけに直せ。七・七・七・五。";
+    if (long(22) || flat.length > 72) return "各行は二十二字までに削れ。";
+  } else if (form === "chant") {
+    if (lines.length < 1 || lines.length > 2 || long(28) || flat.length > 56) return "唱えを一行か二行、各行二十八字までに直せ。効果の説明は削れ。";
+  } else if (form === "graffiti" || form === "catch") {
+    return "一行だけに削れ。署名も説明も付けるな。";
+  } else if (lines.length !== 14) {
+    return "十四行ちょうどに直せ。行番号や題は付けるな。";
+  } else if (long(28) || flat.length > 320 || flat.length < 40) {
+    return "各行は二十八字まで。説明の行は削り、十四行は保て。";
+  }
+  return "指定の行数と長さだけに直せ。散文にも解説にもするな。";
+}
+
 async function characterBrief(
   apiKey: string,
   cards: CardIn[],
@@ -703,39 +740,30 @@ async function characterBrief(
           .join("、")}`
       : lines;
   let formHint = hintFor(active);
-  let triesOnForm = 0;
   let closest = "";
-  let switchedFrom: FlavorForm | "" = "";
   let missed = false;
+  let repair = "";
   const deadline = Date.now() + 80_000;
   const temperatures = [0.7, 0.45, 0.5, 0.3];
   for (let step = 0; step < temperatures.length; step++) {
     const temperature = temperatures[step];
     if (Date.now() >= deadline) break;
-    if (redo !== "same" && active !== "prose" && triesOnForm >= 2) {
-      switchedFrom = active;
-      active = "prose";
-      prose = assignProse(cards);
-      formHint = lines;
-      triesOnForm = 0;
-    }
-    triesOnForm += 1;
-    const flavorLabel = switchedFrom && active === "prose"
-      ? "散文に切り替えています"
-      : missed
-        ? "書き直しています"
-        : "言葉を集めています";
-    note?.(flavorLabel, 0.16 + step * 0.16);
+    note?.(missed ? "同じ形で書き直しています" : "言葉を集めています", 0.16 + step * 0.16);
     try {
-      const raw = await askBrief(apiKey, briefRequest(formHint, sense, outside, active, prose), temperature);
+      const ask = repair
+        ? `${briefRequest(formHint, sense, outside, active, prose)}\n${repair}`
+        : briefRequest(formHint, sense, outside, active, prose);
+      const raw = await askBrief(apiKey, ask, temperature);
       const next = keepFlavor(stripPictureNotes(raw));
       if (!next) {
         missed = true;
+        repair = active === "prose" ? "" : `直前は形が違う。同じ形式のまま直せ。散文に変えるな。${formMiss("", active)}`;
         continue;
       }
       const shaped = active === "zekku" ? next : normalizeFlavor(next, active);
       if (!shaped) {
         missed = true;
+        repair = active === "prose" ? "" : `直前は形が違う。同じ形式のまま直せ。散文に変えるな。${formMiss(next, active)}`;
         continue;
       }
       if (!closest || shaped.length < closest.length) closest = shaped;
@@ -745,28 +773,42 @@ async function characterBrief(
           text: active === "zekku" ? normalizeZekku(shaped) : shaped,
           form: active,
           pattern,
-          choice: briefChoice(active, pattern, switchedFrom, redo, false).trim(),
+          choice: briefChoice(active, pattern, "", redo, false).trim(),
+          error: "",
         };
       }
       missed = true;
+      repair = active === "prose" ? "" : `直前は形が違う。同じ形式のまま直せ。散文に変えるな。${formMiss(shaped, active)}`;
     } catch {
       missed = true;
+      repair = active === "prose" ? "" : `直前は形が違う。同じ形式のまま直せ。散文に変えるな。${formMiss("", active)}`;
     }
   }
   const pattern = active === "prose" ? (prose?.pattern ?? heldPattern) : "";
+  if (active !== "prose") {
+    return {
+      text: "",
+      form: active,
+      pattern: "" as const,
+      choice: "",
+      error: `「${formLabel(active)}」の形に収まりませんでした。もう一度どうぞ。`,
+    };
+  }
   if (!closest) {
     return {
       text: fallbackBrief(),
       form: redo === "same" && heldForm ? heldForm : "prose",
-      pattern: "",
+      pattern: "" as const,
       choice: "文が形にならなかったので、余韻の一文にしました。",
+      error: "",
     };
   }
   return {
     text: closest,
     form: redo === "same" && heldForm ? heldForm : active,
     pattern,
-    choice: briefChoice(redo === "same" && heldForm ? heldForm : active, pattern, switchedFrom, redo, missed).trim(),
+    choice: briefChoice(redo === "same" && heldForm ? heldForm : active, pattern, "", redo, missed).trim(),
+    error: "",
   };
 }
 
@@ -944,6 +986,9 @@ export async function runCharacterText(
   const apiKey = process.env.XAI_API_KEY;
   if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
   const made = await characterBrief(apiKey, data.cards, data.redo, data.form, data.pattern, note, data.shape);
+  if (made.error || !made.text) {
+    return { ok: false as const, error: made.error || "文章を作れませんでした。もう一度どうぞ。" };
+  }
   note?.("文になりました", 0.96);
   return { ok: true as const, brief: made.text, form: made.form, pattern: made.pattern, choice: made.choice };
 }
