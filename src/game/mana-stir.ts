@@ -213,10 +213,15 @@ function blip(ctx: AudioContext, length: number, fold: number, aim: number) {
   const hp = ctx.createBiquadFilter();
   const amp = ctx.createGain();
   const nAmp = ctx.createGain();
-  const pan = ctx.createStereoPanner();
+  const mod = ctx.createOscillator();
+  const modGain = ctx.createGain();
   osc.type = "square";
   osc.frequency.setValueAtTime(freq, t);
   osc.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 0.22), t + dur);
+  mod.type = "sine";
+  mod.frequency.setValueAtTime(freq * 1.5, t);
+  mod.frequency.exponentialRampToValueAtTime(Math.max(80, freq * 0.33), t + dur);
+  modGain.gain.setValueAtTime(freq * aim * 3.2, t);
   noise.buffer = buf;
   hp.type = "highpass";
   hp.frequency.value = 1200 + fold * 4200;
@@ -225,15 +230,17 @@ function blip(ctx: AudioContext, length: number, fold: number, aim: number) {
   amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   nAmp.gain.setValueAtTime(0.42 + fold * 0.28, t);
   nAmp.gain.exponentialRampToValueAtTime(0.0001, t + 0.016);
-  pan.pan.setValueAtTime(Math.max(-1, Math.min(1, (aim - 0.5) * 1.7)), t);
+  mod.connect(modGain);
+  modGain.connect(osc.frequency);
   osc.connect(amp);
   noise.connect(hp);
   hp.connect(nAmp);
   nAmp.connect(amp);
-  amp.connect(pan);
-  pan.connect(ctx.destination);
+  amp.connect(ctx.destination);
   osc.start(t);
+  mod.start(t);
   osc.stop(t + dur + 0.02);
+  mod.stop(t + dur + 0.02);
   noise.start(t);
   noise.stop(t + 0.03);
 }
