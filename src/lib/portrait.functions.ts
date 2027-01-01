@@ -1220,11 +1220,28 @@ const COORD_COLOR = [
   "今回の色の心理は重さ。暗い同系色だけ。白は一点まで。",
 ];
 
-const EXTRA_FALLBACK: Record<ExtraKind, string> = {
-  coord: "上着は生成りの綿、無地、襟にだけ細いステッチ。ボトムは同じ生成りの綿、無地。靴は生成りのキャンバス、無地。全身を一つの揃いにした。",
-  accessory: "小さな金具を一つ。髪か襟につけ、それ以外は足さない。",
-  gear: "掌に収まる単純な装置を一つ。光らず、脇に持つ。",
-};
+const THING_REACH = [
+  "今回のデザインは正統。種類は崩さない。輪郭、部品の数、留具か接合、表面の仕上げ、色の置き場を書け。寸法は身につく範囲。",
+  "今回のデザインは正統。種類は崩さない。部品がいくつ、どこでつながるかを書け。寸法は身につく範囲。",
+  "今回のデザインは見慣れない。種類は残し、数か角度を一つ外す。巨大にはしない。",
+  "今回のデザインは奇抜。種類は残し、輪郭を日常の形から外す。何の形かは書け。巨大にはしない。",
+  "今回のデザインは奇抜。種類は残し、二つの素材のつなぎ目を日常から外す。つなぎ目の形を書け。巨大にはしない。",
+  "今回のデザインは巨大。身の丈を超えてよい。巨大にしただけでは足すな。輪郭と部品の数は書け。",
+];
+
+const ACCESSORY_FALLBACK = [
+  "銀のヘアピン。軸は平たい二本で、先は丸い。根元に横一文字の溝。左の髪に差す。",
+  "布のカチューシャ。幅は指一本。縁に三角の切り欠きが八つ。色は生成り。",
+  "耳のフープ。円の下三分の一だけ平たく、表面に横の筋。金属はくすんだ銀。",
+  "黒のかんざし。軸は細い六角。頭は短い板が五枚、放射状。",
+];
+
+const GEAR_FALLBACK = [
+  "掌の箱。蓋の縁が三段。側面に丸い窓が一つ。窓の中は暗い。脇に持つ。",
+  "腰の円筒が二つ。間を細い管でつなぐ。管に節が三つ。身の丈は超えない。",
+  "肩から下がる四角い枠が二つ。斜めの棒一本でつなぐ。人より小さい。",
+  "身の丈を超える梯子状の枠。棒の間隔は拳ひとつ。下の横棒を持つ。",
+];
 
 const COORD_FALLBACK = [
   "上着は紺のウールサージ、無地、金の縁取り。ボトムも同じ紺のウールサージ、無地、同じ金の縁取り。靴も紺のレザー、無地、同じ金の縁。靴下は紺。全身を一つの揃いにした。",
@@ -1282,6 +1299,8 @@ function extraRequest(
   const gear = namedGear(cards);
   const stock = accessories.length || redo === "same" ? "" : roll(STOCK_ACCESSORIES);
   const colorMind = kind === "coord" && redo !== "same" && Math.random() < 0.5 ? roll(COORD_COLOR) : "";
+  const thingReach = kind !== "coord" && redo !== "same" ? roll(THING_REACH) : "";
+  const concrete = "抽象語で終えるな。シンプル、オシャレ、未来的、神秘的、装飾的、小さめ、は書くな。見える形に置き換えろ。";
   const task =
     kind === "coord"
       ? [
@@ -1300,19 +1319,23 @@ function extraRequest(
       : kind === "accessory"
         ? [
             "アクセサリーを1文で書け。",
-            "書くのは品の形、材質、色、どこにつけるかだけ。",
+            "輪郭、部品の数、材質の表面、色、模様か無地、どこにつけるかを書け。",
+            concrete,
+            thingReach,
             "その人の属性、服、顔、関係、心情は書くな。属性名は並べるな。",
             accessories.length
-              ? `指名された品だけを扱え。別の定番は足すな: ${accessories.map((card) => card.name).join("、")}`
+              ? `指名された品だけを扱え。種類は替えるな。無地の定番で終えるな: ${accessories.map((card) => card.name).join("、")}`
               : redo === "same"
-                ? "属性はアクセサリーを指名していない。前回の品の種類は保て。色と材質だけ替えろ。"
-                : `属性はアクセサリーを指名していない。定番を一つだけ付ける。今回の種類は「${stock}」。色と材質は振れ。`,
+                ? "属性はアクセサリーを指名していない。前回の品の種類を保て。表面の形は具体的に替えろ。"
+                : `属性はアクセサリーを指名していない。種類は「${stock}」だけ。無地の定番で終えるな。`,
             "薔薇、鎖、十字架、金の縁、硝子の小瓶は、属性が求めていない限り使うな。",
             "主役はアクセサリーにしない。",
           ]
         : [
             "装備か装置を1文で書け。",
-            "書くのは形、素材、大きさ、持ち方だけ。巨大でもよい。",
+            "輪郭、部品の数、材質、色、つなぎ目、持ち方を書け。巨大にするのは、その指定があるときだけ。",
+            concrete,
+            thingReach,
             "その人の属性、服、顔、関係、心情は書くな。属性名は並べるな。",
             gear.length
               ? `次と矛盾させない。本文でその名を解説するな: ${gear.map((card) => card.name).join("、")}`
@@ -1322,17 +1345,17 @@ function extraRequest(
   const steer =
     kind === "accessory"
       ? redo === "same"
-        ? "前回と同じ品の種類を保て。色と材質だけ替えろ。文は写すな。"
+        ? "前回と同じ品の種類と、奇抜か巨大かの度合いを保て。表面と接合の形だけ替えろ。抽象語で終えるな。文は写すな。"
         : redo === "shift"
           ? accessories.length
-            ? "指名された品は残し、色、材質、つけ方を替えろ。前回の文は写すな。"
-            : "前回とは別の定番にしろ。前回の品名は使うな。"
+            ? "指名された品は残し、輪郭を別物にしろ。大きさだけを差分にするな。前回の文は写すな。"
+            : "前回とは別の種類にしろ。見た目も別の具体にしろ。大きさだけを差分にするな。前回の品名は使うな。"
           : ""
       : kind === "gear"
         ? redo === "same"
-          ? "前回と同じ装備の種類を保て。形の細部だけ替えろ。その人の説明は足すな。"
+          ? "前回と同じ装備の種類と、寸法の度合いを保て。接合と表面だけ替えろ。抽象語で終えるな。その人の説明は足すな。"
           : redo === "shift"
-            ? "前回とは別の形にしろ。前回の名詞は使うな。その人の説明は足すな。"
+            ? "前回とは別の形にしろ。巨大にしただけを差分にするな。前回の名詞は使うな。その人の説明は足すな。"
             : ""
         : kind === "coord"
           ? redo === "same"
@@ -1398,11 +1421,11 @@ export async function runExtra(
     if (data.slot === "accessory") {
       const named = namedAccessory(data.cards);
       const text = named.length
-        ? `${named.map((card) => card.name).join("と")}を一つ。材質だけを替えた。`
-        : `${roll(STOCK_ACCESSORIES)}を一つ。色は一色。`;
-      return { ok: true as const, text, choice: "指定が作れなかったので、定番を一つ付けました。" };
+        ? `${named.map((card) => card.name).join("と")}を一つ。平たい金具で、縁に小さな穴が三つ。`
+        : roll(ACCESSORY_FALLBACK);
+      return { ok: true as const, text, choice: "指定が作れなかったので、形を一つ決めました。" };
     }
-    return { ok: true as const, text: EXTRA_FALLBACK[data.slot], choice: "指定が作れなかったので、控えめな形にしました。" };
+    return { ok: true as const, text: roll(GEAR_FALLBACK), choice: "指定が作れなかったので、形を一つ決めました。" };
   }
   return { ok: true as const, text, choice: "" };
 }
@@ -2458,8 +2481,8 @@ function promptFor(
     `情感。心情だけ。文字にしない: ${brief}`,
     `状況。場所と空気。文字にしない。背景は脇役: ${scene}`,
     extras.coord ? `服はパーツごとに描け。書いた色、生地、柄、装飾に従え。揃えると書いてあれば揃えてよい。分けると書いてあれば、そのパーツの外へ広げるな。指名された衣装の種類は替えるな: ${extras.coord}` : "",
-    extras.accessory ? `オリジナルのアクセサリー。この人の記号として、身につけるか持つ、そばに置く。主役にするな: ${extras.accessory}` : "",
-    extras.gear ? `オリジナルの装備か装置。巨大でもよい。もう一人や乗り物の主役にするな: ${extras.gear}` : "",
+    extras.accessory ? `オリジナルのアクセサリー。書いた輪郭、部品、模様の通りに描け。無地の金具に戻すな。書いていない限り巨大にするな: ${extras.accessory}` : "",
+    extras.gear ? `オリジナルの装備か装置。書いた形と寸法の通りに描け。書いていない限り巨大にするな。巨大でも形は省略するな。もう一人や乗り物の主役にするな: ${extras.gear}` : "",
     extras.reference ? sheetLine(extras) : "",
     frame,
     "Where those texts are silent, add only this:",
