@@ -2177,6 +2177,27 @@ function limbNegative(cards: CardIn[], negative: string) {
     .join(", ");
 }
 
+function sheetLine(extras: { coord: string; accessory: string; gear: string; withPrevious: boolean }) {
+  const take = [
+    extras.coord ? "colors, cloth, and patterns" : "",
+    extras.accessory ? "the accessory" : "",
+    extras.gear ? "the device" : "",
+  ].filter(Boolean);
+  const leave = [
+    extras.coord ? "" : "clothing",
+    extras.accessory ? "" : "accessories",
+    extras.gear ? "" : "devices and weapons",
+  ].filter(Boolean);
+  const head = extras.withPrevious
+    ? "Two images are attached. The first is the previous picture of this person. The second is a design sheet. Keep the person from the first."
+    : "The attached image is a design sheet, not the picture to copy. Move only the chosen parts onto this one person.";
+  const takeLine = take.length
+    ? `Take only these from the sheet: ${take.join(", ")}.`
+    : "Do not take clothing, accessories, or devices from the sheet.";
+  const leaveLine = leave.length ? `Ignore ${leave.join(", ")} on the sheet.` : "";
+  return `${head} ${takeLine} ${leaveLine} Do not draw the sheet, swatches, labels, or a second figure.`;
+}
+
 function promptFor(
   cards: CardIn[],
   mode: Mode,
@@ -2227,11 +2248,7 @@ function promptFor(
     extras.coord ? `服の色、生地、柄、組み合わせ。指名された衣装は替えるな: ${extras.coord}` : "",
     extras.accessory ? `オリジナルのアクセサリー。この人の記号として、身につけるか持つ、そばに置く。主役にするな: ${extras.accessory}` : "",
     extras.gear ? `オリジナルの装備か装置。巨大でもよい。もう一人や乗り物の主役にするな: ${extras.gear}` : "",
-    extras.reference && extras.withPrevious
-      ? "Two images are attached. The first is the previous picture of this person. The second is a design sheet. Keep the person from the first. Take colors, cloth, patterns, the accessory, and the device from the second. Do not draw the sheet, swatches, or labels."
-      : extras.reference
-        ? "The attached image is a design sheet, not the picture to copy. Move its colors, cloth, patterns, accessory, and device onto this one person. Do not draw the sheet, swatches, labels, or a second figure."
-        : "",
+    extras.reference ? sheetLine(extras) : "",
     frame,
     "Where those texts are silent, add only this:",
     gaps.text,

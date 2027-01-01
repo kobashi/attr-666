@@ -10,7 +10,6 @@ import { portraitQuota } from "@/lib/portrait.functions";
 import { streamJob, type JobPulse } from "@/lib/job-stream";
 import { recordDraw, usageStats } from "@/lib/usage.functions";
 import { DEFAULT_NEGATIVE } from "@/lib/portrait-negative";
-import { poseSpecified } from "@/lib/portrait-pose";
 import { bootAttrGame } from "../game/attr-game.js";
 import { mountManaPool } from "../game/mana-pool";
 import { mountManaStir } from "../game/mana-stir";
@@ -1014,7 +1013,7 @@ function Portrait() {
   const [briefPattern, setBriefPattern] = useState("");
   const [scene, setScene] = useState<string | null>(null);
   const [pose, setPose] = useState<string | null>(null);
-  const [poseSkipped, setPoseSkipped] = useState(false);
+  const [poseOn, setPoseOn] = useState(false);
   const [face, setFace] = useState("");
   const [faceOn, setFaceOn] = useState(true);
   const [coordOn, setCoordOn] = useState(false);
@@ -1084,7 +1083,6 @@ function Portrait() {
         setBriefPattern("");
         setScene(null);
         setPose(null);
-        setPoseSkipped(false);
         setFace("");
         setCoord(null);
         setAccessory(null);
@@ -1265,7 +1263,6 @@ function Portrait() {
       setBriefPattern(res.pattern ?? "");
       setScene(null);
       setPose(null);
-      setPoseSkipped(false);
       setFace("");
       setCoord(null);
       setAccessory(null);
@@ -1311,8 +1308,6 @@ function Portrait() {
       }
       await gachaOpen("text", "scene");
       setScene(res.scene);
-      setPose(null);
-      setPoseSkipped(false);
     } catch (e) {
       gachaStop();
       setError(failMessage(e, "状況を作れませんでした。もう一度どうぞ。"));
@@ -1345,9 +1340,10 @@ function Portrait() {
         return;
       }
       if (res.skipped) gachaStop();
-      else await gachaOpen("text", "pose");
-      setPose(res.skipped ? null : res.pose);
-      if (!res.skipped) setPoseSkipped(false);
+      else {
+        await gachaOpen("text", "pose");
+        setPose(res.pose);
+      }
     } catch (e) {
       gachaStop();
       setError(failMessage(e, "ポーズを作れませんでした。もう一度どうぞ。"));
@@ -1517,10 +1513,6 @@ function Portrait() {
       splash(slot, "先に文章と状況を作ってください。");
       return;
     }
-    if (poseNeeded && !pose && !poseSkipped) {
-      splash(slot, "ポーズを作るか、スキップしてください。");
-      return;
-    }
     if (redraw && !url) {
       splash(slot, "先に一度描いてください。");
       return;
@@ -1549,7 +1541,7 @@ function Portrait() {
         clientId: keepClientId(),
         brief,
         scene,
-        pose: poseSkipped ? "" : (pose ?? ""),
+        pose: poseOn ? (pose ?? "") : "",
         face: faceOn ? face : "",
         faceStep: faceOn,
         coord: coordOn ? (coord ?? "") : "",
@@ -1572,8 +1564,7 @@ function Portrait() {
         await gachaOpen("image", "image");
         setUrl(res.url ?? null);
         setPrompt(res.prompt ?? null);
-        if (res.face) setFace(res.face);
-        else setFace("");
+        if (faceOn && res.face) setFace(res.face);
         setDrawn(source);
         setDrawnBrief(brief);
         setCaption(postText(source.cards.map((c) => c.name), brief));
@@ -1623,13 +1614,10 @@ function Portrait() {
     }
   }
 
-  const poseNeeded = Boolean(brief && !poseSpecified(brief));
-  const readyToDraw = Boolean(brief && scene && (!poseNeeded || pose || poseSkipped));
-  const poseSkip = (Boolean(brief) && !poseNeeded) || poseSkipped;
+  const readyToDraw = Boolean(brief && scene);
   const stages = [
     { id: "brief", label: "文章", done: Boolean(brief), skip: false },
     { id: "scene", label: "状況", done: Boolean(scene), skip: false },
-    { id: "pose", label: "ポーズ", done: Boolean(pose) || poseSkip, skip: poseSkip },
     { id: "draw", label: "描く", done: Boolean(url), skip: false },
   ];
   const currentStage = kept < 6 ? "" : (stages.find((stage) => !stage.done)?.id ?? "");
@@ -1738,94 +1726,24 @@ function Portrait() {
             {near("sceneShift")}
           </div>
         ) : null}
-        {brief && scene && poseNeeded ? (
-          <div className="stageBlock">
-            {poseSkipped && !pose ? (
-              <>
-                <p className="portraitNote">ポーズは付けない</p>
-                <button className="ghost" type="button" disabled={busy} onClick={() => setPoseSkipped(false)}>
-                  ポーズを足す
-                </button>
-              </>
-            ) : (
-              <>
-                {pose ? (
-                  <div data-reveal="pose">
-                    <InkText key={pose} text={pose} scene />
-                  </div>
-                ) : null}
-                {pose ? (
-                  <div className="redoPair" aria-label="ポーズの作り直し">
-                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
-                      {busy && job === "poseSame" ? "同じ動きで作り直しています…" : "同じ動きで作り直す"}
-                    </button>
-                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("shift")}>
-                      {busy && job === "poseShift" ? "別の動きで作り直しています…" : "別の動きで作り直す"}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="redoPair">
-                    <button className="draw" type="button" disabled={busy} onClick={() => void writeBodyPose("")}>
-                      {busy && job === "pose" ? "ポーズを考えています…" : "ポーズを考える"}
-                    </button>
-                    <button
-                      className="ghost"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setPose(null);
-                        setPoseSkipped(true);
-                      }}
-                    >
-                      スキップ
-                    </button>
-                  </div>
-                )}
-                {pose ? (
-                  <button
-                    className="ghost"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setPose(null);
-                      setPoseSkipped(true);
-                    }}
-                  >
-                    ポーズを外す
-                  </button>
-                ) : null}
-                {near("pose")}
-                {near("poseSame")}
-                {near("poseShift")}
-              </>
-            )}
-          </div>
-        ) : null}
         {readyToDraw ? (
           <>
             <div className="styleField">
               <span>足すもの</span>
               <div className="stylePresets" role="group" aria-label="絵に足すもの">
-                <button
-                  type="button"
-                  className="ghost"
-                  aria-pressed={faceOn}
-                  onClick={() => {
-                    setFaceOn((on) => {
-                      if (on) setFace("");
-                      return !on;
-                    });
-                  }}
-                >
+                <button type="button" className="ghost" aria-pressed={faceOn} onClick={() => setFaceOn((on) => !on)}>
                   顔
                 </button>
-                <button type="button" className="ghost" aria-pressed={coordOn} onClick={() => { setCoordOn((on) => !on); setRefUrl(null); }}>
+                <button type="button" className="ghost" aria-pressed={poseOn} onClick={() => setPoseOn((on) => !on)}>
+                  ポーズ
+                </button>
+                <button type="button" className="ghost" aria-pressed={coordOn} onClick={() => setCoordOn((on) => !on)}>
                   コーデ
                 </button>
-                <button type="button" className="ghost" aria-pressed={accessoryOn} onClick={() => { setAccessoryOn((on) => !on); setRefUrl(null); }}>
+                <button type="button" className="ghost" aria-pressed={accessoryOn} onClick={() => setAccessoryOn((on) => !on)}>
                   アクセサリー
                 </button>
-                <button type="button" className="ghost" aria-pressed={gearOn} onClick={() => { setGearOn((on) => !on); setRefUrl(null); }}>
+                <button type="button" className="ghost" aria-pressed={gearOn} onClick={() => setGearOn((on) => !on)}>
                   装備
                 </button>
                 <button type="button" className="ghost" aria-pressed={refOn} onClick={() => setRefOn((on) => !on)}>
@@ -1853,6 +1771,28 @@ function Portrait() {
                 {near("face")}
                 {near("faceSame")}
                 {near("faceShift")}
+              </div>
+            ) : null}
+            {poseOn ? (
+              <div className="stageBlock" data-reveal="pose">
+                {pose ? <InkText key={pose} text={pose} scene /> : null}
+                {pose ? (
+                  <div className="redoPair" aria-label="ポーズの作り直し">
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
+                      {busy && job === "poseSame" ? "同じ動きで作り直しています…" : "同じ動きで作り直す"}
+                    </button>
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("shift")}>
+                      {busy && job === "poseShift" ? "別の動きで作り直しています…" : "別の動きにする"}
+                    </button>
+                  </div>
+                ) : (
+                  <button className="draw" type="button" disabled={busy} onClick={() => void writeBodyPose("")}>
+                    {busy && job === "pose" ? "ポーズを考えています…" : "ポーズを考える"}
+                  </button>
+                )}
+                {near("pose")}
+                {near("poseSame")}
+                {near("poseShift")}
               </div>
             ) : null}
             {coordOn ? (

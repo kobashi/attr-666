@@ -30,7 +30,7 @@ float inside(vec2 p){ return min(0.5 - length(p-0.5), uLevel - p.y); }
 const ADVECT =
   HEAD +
   `
-uniform vec4 uStroke[${MAX}]; uniform int uCount; uniform float uFinger; uniform float uStretch;
+uniform vec4 uStroke[${MAX}]; uniform int uCount; uniform float uFinger; uniform float uStretch; uniform float uSink;
 float psi(vec2 p){
   float s = 0.;
   for(int i=0;i<uCount;i++){
@@ -44,9 +44,11 @@ vec2 flow(vec2 p){
   return vec2(psi(p+vec2(0,h))-psi(p-vec2(0,h)), psi(p-vec2(h,0))-psi(p+vec2(h,0)))/(2.*h);
 }
 void main(){
+  float here = texture(uTex, vUv).r;
   vec2 mid = vUv - 0.5*flow(vUv);
   vec2 from = vUv - flow(mid);
   from.y *= uStretch;
+  from.y += max(0.5 - here, 0.) * uSink;
   o = vec4(texture(uTex, from).r, 0., 0., 1.);
 }`;
 
@@ -79,11 +81,12 @@ void main(){
 const DRAW =
   HEAD +
   `
-uniform float uTime; uniform float uFull;
+uniform float uTime; uniform float uFull; uniform float uWave; uniform float uTilt;
 float ph(vec2 p){ return texture(uTex,p).r; }
 void main(){
   vec2 p = vUv-0.5; float R = length(p), px = fwidth(vUv.x);
-  float surface = uLevel + sin(vUv.x*7.+uTime*.9)*.004;
+  float chop = sin(vUv.x*16.+uTime*2.4)*0.65 + sin(vUv.x*7.-uTime*1.1)*0.35;
+  float surface = uLevel + uTilt*(vUv.x-0.5) + uWave*chop;
   float liquid = smoothstep(-px, px, surface - vUv.y);
   float d = ph(vUv);
   float w = max(px * 2.2, 0.006);
@@ -254,7 +257,9 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
   let last = started,
     shown = 0.5,
     prev = 0.5,
-    frame = 0;
+    frame = 0,
+    wave = 0,
+    tilt = 0;
 
   function tick(now: number) {
     frame = requestAnimationFrame(tick);
@@ -321,6 +326,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
         gl!.uniform1i(advect!.loc("uCount"), n);
         gl!.uniform1f(advect!.loc("uFinger"), STIR.finger);
         gl!.uniform1f(advect!.loc("uStretch"), stretch);
+        gl!.uniform1f(advect!.loc("uSink"), 0.00022);
       });
       for (let k = 0; k < (steps > 2 ? 1 : 2); k++)
         pass(sharpen!, shown, () => {
@@ -329,6 +335,23 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
         });
     }
     prev = shown;
+    let push = 0,
+      lean = 0;
+    for (const m of moves) {
+      if (m.y > shown - 0.16) {
+        push += Math.hypot(m.dx, m.dy);
+        lean += m.dx;
+      }
+    }
+    for (const e of eddies) {
+      if (e.y > shown - 0.18) {
+        push += Math.hypot(e.vx, e.vy) * dt;
+        lean += e.vx * dt;
+      }
+    }
+    const calm = Math.exp(-dt * 1.4);
+    wave = Math.min(0.018, wave * calm + Math.min(0.012, push * 0.45));
+    tilt = Math.max(-0.03, Math.min(0.03, tilt * Math.exp(-dt * 0.9) + Math.max(-0.02, Math.min(0.02, lean))));
     const fade = Math.exp(-dt / STIR.coastTime);
     for (const e of eddies) {
       e.vx *= fade;
@@ -350,6 +373,8 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     gl!.uniform1f(draw!.loc("uLevel"), shown);
     gl!.uniform1f(draw!.loc("uTime"), (now - started) / 1000);
     gl!.uniform1f(draw!.loc("uFull"), full ? 1 : 0);
+    gl!.uniform1f(draw!.loc("uWave"), wave);
+    gl!.uniform1f(draw!.loc("uTilt"), tilt);
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
     } catch {
       /* 1フレーム失敗しても、次の指は受ける */
