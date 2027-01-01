@@ -211,11 +211,12 @@ function closeEar(ear: Ear | null) {
   ear?.ctx.close().catch(() => {});
 }
 
-function blip(ctx: AudioContext, length: number, fold: number, aim: number) {
+function blip(ctx: AudioContext, length: number, fold: number, aim: number, travel: number) {
   const t = ctx.currentTime;
   const freq = 98 * 2 ** (length * 2.15);
   const period = 1 / freq;
-  const sustain = 0.62 + (1 - fold) * 0.7;
+  const reach = travel < 0.03 ? 0 : Math.min(1, 1 - Math.exp(-(travel - 0.03) / 0.55));
+  const sustain = 0.07 + reach * (0.42 + (1 - fold) * 0.7);
   const burst = Math.max(8, Math.floor(ctx.sampleRate * period));
   const buf = ctx.createBuffer(1, burst, ctx.sampleRate);
   const data = buf.getChannelData(0);
@@ -231,7 +232,7 @@ function blip(ctx: AudioContext, length: number, fold: number, aim: number) {
   const amp = ctx.createGain();
   const lfo = ctx.createOscillator();
   const depth = ctx.createGain();
-  const loop = Math.min(0.962, 0.9 + (1 - fold) * 0.06);
+  const loop = Math.min(0.962, 0.78 + reach * 0.18);
   src.buffer = buf;
   delay.delayTime.setValueAtTime(period, t);
   tone.type = "lowpass";
@@ -317,6 +318,14 @@ type Finger = {
   since: number;
 };
 type Eddy = { x: number; y: number; vx: number; vy: number };
+
+function trailLength(points: { x: number; y: number }[]) {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  }
+  return total;
+}
 
 function resampleTrail(points: { x: number; y: number }[], maxCount: number) {
   if (points.length <= 1) return points.slice(0, 1);
@@ -457,9 +466,10 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     const end = finger.path.at(-1);
     const last = trail[trail.length - 1];
     if (end && (!last || Math.hypot(end.x - last.x, end.y - last.y) > 0.004)) trail.push(end);
+    const drawn = trail.length ? trail : [{ x: finger.x, y: finger.y }];
     fingers.delete(e.pointerId);
     wakeSound();
-    strike(resampleTrail(trail.length ? trail : [{ x: finger.x, y: finger.y }], 48));
+    strike(resampleTrail(drawn, 48), trailLength(drawn));
   };
   surface.style.touchAction = "none";
   surface.addEventListener("pointerdown", down);
@@ -540,7 +550,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     return true;
   }
 
-  function strike(pts: { x: number; y: number }[]) {
+  function strike(pts: { x: number; y: number }[], travel: number) {
     if (!sound) return;
     let length = 0.4,
       fold = 0.35,
@@ -554,7 +564,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     } catch {
       /* 読めなければ中間の形として鳴らす */
     }
-    blip(sound.ctx, length, fold, aim);
+    blip(sound.ctx, length, fold, aim, travel);
   }
 
   function tick(now: number) {
