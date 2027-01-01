@@ -1029,7 +1029,7 @@ function Portrait() {
   const [url, setUrl] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [brief, setBrief] = useState<string | null>(null);
-  const [briefShape, setBriefShape] = useState<"" | "prose" | "formal">("");
+  const [briefShape, setBriefShape] = useState<"prose" | "formal">("prose");
   const [briefForm, setBriefForm] = useState("");
   const [briefPattern, setBriefPattern] = useState("");
   const [scene, setScene] = useState<string | null>(null);
@@ -1691,9 +1691,6 @@ function Portrait() {
       >
         <div className="stageBlock">
           <div className="stylePresets" role="group" aria-label="文章の形">
-            <button type="button" className="ghost" aria-pressed={briefShape === ""} disabled={busy} onClick={() => setBriefShape("")}>
-              おまかせ
-            </button>
             <button type="button" className="ghost" aria-pressed={briefShape === "prose"} disabled={busy} onClick={() => setBriefShape("prose")}>
               散文
             </button>

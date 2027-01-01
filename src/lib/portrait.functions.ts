@@ -228,25 +228,6 @@ type FlavorForm =
   | "catch";
 type ProsePattern = "question" | "break" | "rhetoric" | "omit" | "order" | "line";
 
-function rollFlavorForm(): FlavorForm {
-  if (Math.random() < 0.48) return "prose";
-  const five = Math.random() < 0.5 ? "hokku" : "senryu";
-  const forms: FlavorForm[] = [
-    "goose",
-    "rap",
-    "riddle",
-    "tanka",
-    "sonnet",
-    "zekku",
-    "dodoitsu",
-    "chant",
-    "graffiti",
-    "catch",
-    five,
-  ];
-  return forms[Math.floor(Math.random() * forms.length)] ?? "prose";
-}
-
 function rollFormalForm(avoid?: FlavorForm): FlavorForm {
   const forms: FlavorForm[] = [
     "hokku",
@@ -264,15 +245,6 @@ function rollFormalForm(avoid?: FlavorForm): FlavorForm {
   ];
   const pool = avoid ? forms.filter((form) => form !== avoid) : forms;
   return pool[Math.floor(Math.random() * pool.length)] ?? "hokku";
-}
-
-function pickFlavorForm(avoid?: FlavorForm): FlavorForm {
-  if (!avoid) return rollFlavorForm();
-  for (let i = 0; i < 8; i += 1) {
-    const next = rollFlavorForm();
-    if (next !== avoid) return next;
-  }
-  return avoid === "prose" ? "hokku" : "prose";
 }
 
 function formLabel(form: FlavorForm) {
@@ -710,7 +682,7 @@ async function characterBrief(
   heldForm: FlavorForm | "" = "",
   heldPattern: ProsePattern | "" = "",
   note?: JobNote,
-  shape: "" | "prose" | "formal" = "",
+  shape: "prose" | "formal" = "prose",
 ) {
   const lines = cardLines(cards);
   const sense = writerLine(cards);
@@ -718,13 +690,9 @@ async function characterBrief(
   let active: FlavorForm =
     redo === "same" && heldForm
       ? heldForm
-      : shape === "prose"
-        ? "prose"
-        : shape === "formal"
-          ? rollFormalForm(redo === "shift" ? heldForm || undefined : undefined)
-          : redo === "shift"
-            ? pickFlavorForm(heldForm || undefined)
-            : pickFlavorForm();
+      : shape === "formal"
+        ? rollFormalForm(redo === "shift" ? heldForm || undefined : undefined)
+        : "prose";
   let prose = active === "prose" ? assignProse(cards, redo === "same" && heldPattern ? heldPattern : undefined) : null;
   const hintFor = (form: FlavorForm) =>
     shortForm(form)
@@ -961,13 +929,13 @@ function flavorRedo(input: { redo?: string; form?: string; pattern?: string; sha
   const redo: "" | "same" | "shift" = input?.redo === "same" || input?.redo === "shift" ? input.redo : "";
   const form = (FLAVOR_FORMS as readonly string[]).includes(input?.form ?? "") ? (input.form as FlavorForm) : "";
   const pattern = (PROSE_PATTERNS as readonly string[]).includes(input?.pattern ?? "") ? (input.pattern as ProsePattern) : "";
-  const shape = input?.shape === "prose" || input?.shape === "formal" ? input.shape : "";
+  const shape = input?.shape === "formal" ? "formal" : "prose";
   return { redo, form: redo ? form : "", pattern: redo === "same" ? pattern : "", shape } as const;
 }
 
 export async function runCharacterText(
   userId: string,
-  data: { cards: CardIn[]; redo: "" | "same" | "shift"; form: FlavorForm | ""; pattern: ProsePattern | ""; shape: "" | "prose" | "formal" },
+  data: { cards: CardIn[]; redo: "" | "same" | "shift"; form: FlavorForm | ""; pattern: ProsePattern | ""; shape: "prose" | "formal" },
   note?: JobNote,
 ) {
   const blocked = blockedName(data.cards);
