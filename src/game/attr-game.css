@@ -1859,6 +1859,44 @@ details[open] summary:after {
   width: min(88vw, 62vh, 420px);
   height: min(88vw, 62vh, 420px);
 }
+.seal.decking {
+  pointer-events: auto;
+  cursor: grab;
+}
+.seal.decking:active {
+  cursor: grabbing;
+}
+.seal.decking .sealRing,
+.seal.decking .sparks,
+.seal.decking .platter {
+  animation: none;
+}
+.platter {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: 100%;
+  margin: -50% 0 0 -50%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, transparent 0 34%, #e3b95933 34.4% 35.2%, transparent 35.6%),
+    repeating-radial-gradient(circle at 50% 50%, #241538 0 1px, #120a20 2px 4px);
+  box-shadow: inset 0 0 0 1px #e3b95966;
+  pointer-events: none;
+}
+.platter::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 7%;
+  width: 7px;
+  height: 16%;
+  margin-left: -3.5px;
+  border-radius: 4px;
+  background: #fff6d0;
+  box-shadow: 0 0 8px #e3b959;
+}
 .sealRing {
   position: absolute;
   left: 50%;

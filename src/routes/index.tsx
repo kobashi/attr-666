@@ -214,6 +214,7 @@ function GachaVeil({ kind, pulse }: { kind: ChargeKind; pulse: JobPulse | null }
       {burst ? null : (
         <span className="gachaCore">
           <span className="seal" aria-hidden="true">
+            <span className="platter" aria-hidden="true" />
             <i className="sealRing a" />
             <i className="sealRing b" />
             <i className="sealRing c" />

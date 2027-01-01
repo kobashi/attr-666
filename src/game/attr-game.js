@@ -1857,6 +1857,8 @@ function stopChargeNodes(){
   if (!chargeNodes) return;
   var nodes = chargeNodes;
   chargeNodes = null;
+  try { if (nodes.raf) cancelAnimationFrame(nodes.raf); } catch (e) {}
+  try { if (nodes.unbind) nodes.unbind(); } catch (e) {}
   try {
     var t = nodes.ctx.currentTime;
     if (nodes.amp){
@@ -1864,8 +1866,8 @@ function stopChargeNodes(){
       nodes.amp.gain.setValueAtTime(0.02, t);
       nodes.amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
     }
-    [nodes.osc].concat(nodes.extra || []).forEach(function(osc){
-      if (!osc) return;
+    [nodes.osc, nodes.src].concat(nodes.extra || []).forEach(function(osc){
+      if (!osc || !osc.stop) return;
       try { osc.stop(t + 0.2); } catch (err) {}
     });
   } catch (e) {}
@@ -1888,35 +1890,176 @@ function chimeTo(ctx, dest, freq, dur, gain, delay){
   osc.start(t);
   osc.stop(t + dur + 0.02);
 }
+function grooveBuffer(ctx, image){
+  var sr = ctx.sampleRate;
+  var bpm = image ? 96 : 108;
+  var beat = 60 / bpm;
+  var bar = beat * 4;
+  var n = Math.floor(sr * bar);
+  var buf = ctx.createBuffer(2, n, sr);
+  var d = buf.getChannelData(0);
+  function at(time, fn, len){
+    var i0 = Math.max(0, Math.floor(time * sr));
+    var i1 = Math.min(n, i0 + Math.floor(len * sr));
+    for (var i = i0; i < i1; i++) fn((i - i0) / sr, i);
+  }
+  function kick(b){
+    at(beat * b, function(t, i){
+      var f = 150 * Math.exp(-t * 26) + 46;
+      d[i] += Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 9) * 0.9;
+    }, 0.2);
+  }
+  function snare(b){
+    at(beat * b, function(t, i){
+      var noise = Math.random() * 2 - 1;
+      var body = Math.sin(2 * Math.PI * 190 * t) * Math.exp(-t * 22);
+      d[i] += (noise * 0.75 + body) * Math.exp(-t * 13) * 0.42;
+    }, 0.14);
+  }
+  function hat(b, open){
+    at(beat * b, function(t, i){
+      d[i] += (Math.random() * 2 - 1) * Math.exp(-t * (open ? 16 : 48)) * (open ? 0.16 : 0.11);
+    }, open ? 0.11 : 0.035);
+  }
+  function stab(b){
+    var freqs = image ? [196, 233.08, 293.66] : [246.94, 311.13, 369.99];
+    at(beat * b, function(t, i){
+      var s = 0;
+      for (var k = 0; k < freqs.length; k++) s += Math.sin(2 * Math.PI * freqs[k] * t);
+      d[i] += s / freqs.length * Math.exp(-t * 7) * 0.32;
+    }, 0.26);
+  }
+  kick(0);
+  kick(2);
+  snare(1);
+  snare(3);
+  hat(0.5, false);
+  hat(1.5, false);
+  hat(2.5, false);
+  hat(3.5, true);
+  stab(0);
+  stab(2.75);
+  for (var i = 0; i < n; i++) d[i] += (Math.random() * 2 - 1) * 0.01;
+  var peak = 0;
+  for (var j = 0; j < n; j++) peak = Math.max(peak, Math.abs(d[j]));
+  var gain = peak > 0.9 ? 0.88 / peak : 1;
+  var right = buf.getChannelData(1);
+  for (var p = 0; p < n; p++){
+    d[p] *= gain;
+    right[p] = d[p];
+  }
+  return { buffer: buf, bar: bar };
+}
 function playCharge(image){
   stopChargeNodes();
   chargeWanted = true;
   whenRunning(function(ctx){
     if (!chargeWanted) return;
+    var groove = grooveBuffer(ctx, image);
     var master = ctx.createGain();
-    master.gain.setValueAtTime(0.62, ctx.currentTime);
+    master.gain.setValueAtTime(0.5, ctx.currentTime);
     master.connect(ctx.destination);
-    var bass = image ? [146.83, 174.61, 196, 174.61] : [196, 220, 246.94, 220];
-    var high = image
-      ? [440, 523.25, 587.33, 659.25, 783.99]
-      : [523.25, 659.25, 783.99, 880, 1046.5];
-    var step = 0;
-    function tick(){
-      if (!chargeWanted) return;
-      var beat = step % 8;
-      if (beat === 0 || beat === 4){
-        var low = bass[(step / 4 | 0) % bass.length];
-        pluck(ctx, master, low, 0.34, beat === 0 ? 0.07 : 0.045, 0);
+    var src = ctx.createBufferSource();
+    src.buffer = groove.buffer;
+    src.loop = true;
+    src.playbackRate.value = 1;
+    src.connect(master);
+    src.start();
+    var rate = 1;
+    var motor = 1;
+    var angle = 0;
+    var scratching = false;
+    var lastNow = performance.now();
+    var nodes = { osc: null, src: src, amp: master, ctx: ctx, extra: [], raf: 0, unbind: null };
+    chargeNodes = nodes;
+    function spin(){
+      if (!chargeWanted || chargeNodes !== nodes) return;
+      var now = performance.now();
+      var dt = Math.min(0.05, (now - lastNow) / 1000);
+      lastNow = now;
+      if (!scratching){
+        var follow = motor === 0 ? 8 : 2.2;
+        rate += (motor - rate) * (1 - Math.exp(-dt * follow));
       }
-      var freq = high[step % high.length];
-      chimeTo(ctx, master, freq, beat % 2 ? 0.16 : 0.22, beat === 0 ? 0.045 : 0.07, beat === 0 ? 0.04 : 0);
-      if (beat === 6) chimeTo(ctx, master, freq * 1.5, 0.18, 0.035, 0.08);
-      step += 1;
-      var gap = Math.max(0.34, 0.58 * Math.pow(0.992, step));
-      chargeTimer = setTimeout(tick, gap * 1000);
+      var shaped = Math.max(-3.2, Math.min(3.2, rate));
+      if (!scratching) angle += shaped * (Math.PI * 2) / groove.bar * dt;
+      var audible = Math.abs(shaped) < 0.04 ? 0 : 0.5;
+      try {
+        src.playbackRate.setValueAtTime(Math.abs(shaped) < 0.02 ? (shaped < 0 ? -0.02 : 0.02) : shaped, ctx.currentTime);
+        master.gain.setTargetAtTime(audible, ctx.currentTime, 0.03);
+      } catch (err) {}
+      var deg = angle * 180 / Math.PI;
+      var seal = document.querySelector(".gachaVeil .seal");
+      if (seal){
+        seal.querySelectorAll(".platter, .sealRing, .sparks").forEach(function(el){
+          el.style.transform = "rotate(" + deg + "deg)";
+        });
+      }
+      nodes.raf = requestAnimationFrame(spin);
     }
-    tick();
-    chargeNodes = { osc: null, amp: master, ctx: ctx, extra: [] };
+    function bind(){
+      var seal = document.querySelector(".gachaVeil .seal");
+      if (!seal || !chargeWanted || chargeNodes !== nodes){
+        if (chargeWanted && chargeNodes === nodes) requestAnimationFrame(bind);
+        return;
+      }
+      seal.classList.add("decking");
+      var lastA = 0;
+      var lastT = 0;
+      var moved = 0;
+      function point(e){
+        var r = seal.getBoundingClientRect();
+        return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
+      }
+      function wrap(d){
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        return d;
+      }
+      function down(e){
+        if (e.target && e.target.closest && e.target.closest(".manaWell")) return;
+        scratching = true;
+        lastA = point(e);
+        lastT = performance.now();
+        moved = 0;
+        try { seal.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      function move(e){
+        if (!scratching) return;
+        var a = point(e);
+        var now = performance.now();
+        var dt = Math.max(0.016, (now - lastT) / 1000);
+        var d = wrap(a - lastA);
+        moved += Math.abs(d);
+        rate = d / dt / (Math.PI * 2) * groove.bar;
+        angle += d;
+        lastA = a;
+        lastT = now;
+      }
+      function up(){
+        if (!scratching) return;
+        scratching = false;
+        if (moved < 0.18) motor = motor === 0 ? 1 : 0;
+        else if (Math.abs(rate) < 0.25) motor = 0;
+        else motor = rate > 0 ? 1 : -1;
+      }
+      seal.addEventListener("pointerdown", down);
+      seal.addEventListener("pointermove", move);
+      seal.addEventListener("pointerup", up);
+      seal.addEventListener("pointercancel", up);
+      nodes.unbind = function(){
+        seal.classList.remove("decking");
+        seal.querySelectorAll(".platter, .sealRing, .sparks").forEach(function(el){
+          el.style.transform = "";
+        });
+        seal.removeEventListener("pointerdown", down);
+        seal.removeEventListener("pointermove", move);
+        seal.removeEventListener("pointerup", up);
+        seal.removeEventListener("pointercancel", up);
+      };
+    }
+    bind();
+    nodes.raf = requestAnimationFrame(spin);
   });
 }
 function pluck(ctx, dest, freq, dur, gain, delay){
