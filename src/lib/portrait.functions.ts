@@ -2345,6 +2345,18 @@ function limbNegative(cards: CardIn[], negative: string) {
     .join(", ");
 }
 
+function keepLine(face: string, coord: string, accessory: string, gear: string, pose: string) {
+  const bits = [
+    face ? `顔: ${face}` : "",
+    pose ? `ポーズ: ${pose}` : "",
+    coord ? `服: ${coord}` : "",
+    accessory ? `アクセサリー: ${accessory}` : "",
+    gear ? `装備: ${gear}` : "",
+  ].filter(Boolean);
+  if (!bits.length) return "";
+  return `Do not drop these. Draw each one as written, including shoes and small parts:\n${bits.join("\n")}`;
+}
+
 function sheetLine(extras: { coord: string; accessory: string; gear: string; withPrevious: boolean }) {
   const take = [
     extras.coord ? "colors, cloth, and patterns" : "",
@@ -2426,6 +2438,7 @@ function promptFor(
     redirect,
     bodyLine(cards),
     fillerLine,
+    keepLine(face, extras.coord, extras.accessory, extras.gear, pose),
     "Negative prompt:",
     mergeNegative(mergeNegative(LOCKED_NEGATIVE, limbNegative(cards, negative)), ban),
   ]
