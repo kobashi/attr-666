@@ -30,7 +30,7 @@ float inside(vec2 p){ return min(0.5 - length(p-0.5), uLevel - p.y); }
 const ADVECT =
   HEAD +
   `
-uniform vec4 uStroke[${MAX}]; uniform int uCount; uniform float uFinger; uniform float uStretch; uniform float uSink;
+uniform vec4 uStroke[${MAX}]; uniform int uCount; uniform float uFinger; uniform float uStretch;
 float psi(vec2 p){
   float s = 0.;
   for(int i=0;i<uCount;i++){
@@ -44,11 +44,9 @@ vec2 flow(vec2 p){
   return vec2(psi(p+vec2(0,h))-psi(p-vec2(0,h)), psi(p-vec2(h,0))-psi(p+vec2(h,0)))/(2.*h);
 }
 void main(){
-  float here = texture(uTex, vUv).r;
   vec2 mid = vUv - 0.5*flow(vUv);
   vec2 from = vUv - flow(mid);
   from.y *= uStretch;
-  from.y += max(0.5 - here, 0.) * uSink;
   o = vec4(texture(uTex, from).r, 0., 0., 1.);
 }`;
 
@@ -56,7 +54,7 @@ void main(){
 const SHARPEN =
   HEAD +
   `
-uniform float uGather; uniform float uShare;
+uniform float uGather; uniform float uShare; uniform float uBuoy;
 const float E = 0.8;
 float f(ivec2 q){ return texelFetch(uTex, clamp(q, ivec2(0), textureSize(uTex,0)-1), 0).r; }
 float flux(float a, float b, vec2 g, float along){
@@ -73,6 +71,13 @@ void main(){
   v += uGather*(l+r+b+t-4.*c - c*(1.-c)*(1.-2.*c)/(E*E));
   vec4 mean = textureLod(uTex, vec2(.5), 20.);
   if(mean.b > 0.01) v += clamp(4.*(uShare - mean.g/mean.b), -.05, .05)*4.*c*(1.-c);
+  float wet = smoothstep(-.004, .004, inside(vUv));
+  if(uBuoy > 0. && wet > 0.5){
+    float up = f(q+ivec2(0,1));
+    float dn = f(q+ivec2(0,-1));
+    if(up < v - 0.04) v = mix(v, up, uBuoy);
+    if(dn > v + 0.04) v = mix(v, dn, uBuoy);
+  }
   v = clamp(v, 0., 1.);
   float m = smoothstep(-.004, .004, inside(vUv));
   o = vec4(v, v*m, m, 1.);
@@ -326,14 +331,19 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
         gl!.uniform1i(advect!.loc("uCount"), n);
         gl!.uniform1f(advect!.loc("uFinger"), STIR.finger);
         gl!.uniform1f(advect!.loc("uStretch"), stretch);
-        gl!.uniform1f(advect!.loc("uSink"), 0.0011 / steps);
       });
       for (let k = 0; k < (steps > 2 ? 1 : 2); k++)
         pass(sharpen!, shown, () => {
           gl!.uniform1f(sharpen!.loc("uGather"), STIR.gather);
           gl!.uniform1f(sharpen!.loc("uShare"), 0.5);
+          gl!.uniform1f(sharpen!.loc("uBuoy"), 0);
         });
     }
+    pass(sharpen!, shown, () => {
+      gl!.uniform1f(sharpen!.loc("uGather"), 0);
+      gl!.uniform1f(sharpen!.loc("uShare"), 0.5);
+      gl!.uniform1f(sharpen!.loc("uBuoy"), 0.22);
+    });
     prev = shown;
     let push = 0,
       lean = 0;

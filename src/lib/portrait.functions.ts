@@ -3,7 +3,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { DEFAULT_NEGATIVE } from "@/lib/portrait-negative";
 import { BARE_LORI, rejectPortraitText } from "@/lib/portrait-guard";
-import { drawBrief, isTraitCat, pictureNotes, stripPictureNotes, writerLine } from "@/lib/portrait-gloss";
+import { drawBrief, isTraitCat, noteFor, pictureNotes, stripPictureNotes, writerLine } from "@/lib/portrait-gloss";
 import { fallbackPose, poseNudge, poseRedo, poseSpecified } from "@/lib/portrait-pose";
 import { addPortraitUse } from "@/lib/usage.functions";
 
@@ -1138,11 +1138,25 @@ export const writePose = createServerFn({ method: "POST" })
 
 type ExtraKind = "coord" | "accessory" | "gear";
 
+const COORD_REACH = [
+  "今回の振れ幅は大人しい。色は近く、柄は小さい。無地でもよい。",
+  "今回の振れ幅は普段着。着られる範囲で、色か柄の片方だけを少し外す。",
+  "今回の振れ幅は挑戦。色の衝突、変な丈、左右非対称、重なるレイヤー、見慣れない柄の組み合わせまで行ってよい。",
+  "今回の振れ幅は実験。着られるファッションのまま、シルエットか素材を一つ大きく外す。奇抜でも、鎧や制服や舞台衣装には逃げるな。",
+];
+
 const EXTRA_FALLBACK: Record<ExtraKind, string> = {
   coord: "色は一色に近く、生地は一種類。柄は無地か、細い線を一つだけ。",
   accessory: "小さな金具を一つ。髪か襟につけ、それ以外は足さない。",
   gear: "掌に収まる単純な装置を一つ。光らず、脇に持つ。",
 };
+
+const COORD_FALLBACK = [
+  "色は一色に近く、生地は一種類。柄は無地か、細い線を一つだけ。",
+  "近い二色。生地の違う布を二枚重ね、柄は細かい格子。",
+  "上下で色を大きく外す。丈は違い、片側だけ布を足す。",
+  "日常の服の形のまま、大きな柄を一種類。左右は非対称。",
+];
 
 function extraRequest(
   kind: ExtraKind,
@@ -1156,9 +1170,10 @@ function extraRequest(
     kind === "coord"
       ? [
           "この人の服のコーディネートを2文で書け。",
-          "色、生地、柄、その組み合わせだけ。",
-          "属性が衣装を指名しているなら、その衣装は替えず、色と生地と柄だけを足せ。",
-          "指名が無いなら、着られる普段着か、その人らしい一着。鎧や制服に寄せるな。",
+          "色、生地、柄、丈、重なり。毎回同じ無地の私服に戻すな。",
+          "属性が衣装を指名しているなら、その衣装は替えず、色と生地と柄と着こなしだけを振れ。",
+          "指名が無いなら、指定された振れ幅で作れ。鎧、制服、舞台衣装は、属性が求めていない限り使うな。",
+          redo === "same" ? "" : roll(COORD_REACH),
         ]
       : kind === "accessory"
         ? [
@@ -1223,7 +1238,12 @@ export async function runExtra(
     text = "";
   }
   note?.("足すものができました", 0.96);
-  if (!text) return { ok: true as const, text: EXTRA_FALLBACK[data.slot], choice: "指定が作れなかったので、控えめな形にしました。" };
+  if (!text) {
+    if (data.slot === "coord") {
+      return { ok: true as const, text: roll(COORD_FALLBACK), choice: "指定が作れなかったので、こちらで一着にしました。" };
+    }
+    return { ok: true as const, text: EXTRA_FALLBACK[data.slot], choice: "指定が作れなかったので、控えめな形にしました。" };
+  }
   return { ok: true as const, text, choice: "" };
 }
 
@@ -1319,6 +1339,16 @@ function faceLine(cards: CardIn[]) {
   const names = faceCards(cards).map((card) => card.name);
   if (!names.length) return "";
   return `The face is mandatory. Draw these so they stay readable: ${names.join(", ")}. Do not replace them with a default anime eye, a clean idol face, or a different eye shape. Makeup stays on the skin.`;
+}
+
+function pupilLine(cards: CardIn[]) {
+  const eyes = cards.filter((card) => card.cat === "目");
+  if (!eyes.length) return "";
+  const bits = eyes.map((card) => {
+    const note = noteFor(card);
+    return note ? `${card.name}は${note}` : card.name;
+  });
+  return `瞳の形は絵柄より優先する。丸いアニメ瞳に描き直すな。瞳孔の形をその語の通りにしろ。${bits.join("。")}。`;
 }
 
 function roll<T>(list: T[]) {
@@ -1887,6 +1917,7 @@ function gapFill(
   detail = "usual",
   safeCloth = false,
   faceBuilt = false,
+  coordGiven = false,
 ) {
   const lines = [];
   if (!holdDirection) lines.push(`Light. A lamp is not required. Window light, daylight, overcast, shade, and moonlight are allowed. If the situation names a source, use that. Keep the face readable. If it names none: ${roll(bright ? BRIGHT_LIGHTS : [...OPEN_LIGHTS, "daylight through a window", "overcast daylight", "moonlight with a readable face"])}.`);
@@ -1898,8 +1929,10 @@ function gapFill(
     lines.push(`Gaze, unless a pose already sets it: ${roll(OPEN_GAZES)}. Not a bowed head or eyes on the floor.`);
   }
   let clothExtra = "";
-  const variant = holdDirection ? "" : costumeVariant(cards);
-  if (!aboutCostume(cards) && !variant) {
+  const variant = holdDirection || coordGiven ? "" : costumeVariant(cards);
+  if (coordGiven) {
+    /* コーデの文が衣装を決める。別の服の指示は足さない。 */
+  } else if (!aboutCostume(cards) && !variant) {
     if (!holdDirection) {
       const cloth = clothLine(cards, detail, safeCloth);
       lines.push(cloth.text);
@@ -2214,8 +2247,8 @@ function promptFor(
   const frame = widerThanWaist(cards)
     ? "Do not crop at the waist. Include the legs, feet, seat, or tail the text needs."
     : "";
-  const taste = style ? `How to draw. Keep every named trait, but construct the picture this way: ${styleHint(style)}` : "";
-  const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail, safeOrnament, Boolean(face));
+  const taste = style ? `How to draw. Keep every named trait, but construct the picture this way: ${styleHint(style)} A named pupil shape stays as named.` : "";
+  const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail, safeOrnament, Boolean(face), Boolean(extras.coord));
   const filler = fillerPlan(steerOrnament && aboutCostume(cards), cards, detail, safeOrnament);
   const ban = dropStray ? ornamentBan(cards, `${gaps.extra}\n${filler.chosen}`) : "";
   const banLine = ban ? `Avoid: ${ban}.` : "";
@@ -2228,6 +2261,7 @@ function promptFor(
     "One clothed adult, large in the frame, the only subject. The background is only the place behind them.",
     face ? `Face. Draw this face. A blank expression or a beautiful face is fine when the text says so: ${face}` : "",
     taste,
+    pupilLine(cards),
     "Every keyword is a trait of this person. Follow the Japanese notes. Do not split a word into an object, or turn a temperament into another person, a monster, or a machine.",
     `意味: ${drawBrief(cards)}`,
     faceLine(cards),
