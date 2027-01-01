@@ -1281,20 +1281,21 @@ function extraRequest(
   const accessories = namedAccessory(cards);
   const gear = namedGear(cards);
   const stock = accessories.length || redo === "same" ? "" : roll(STOCK_ACCESSORIES);
+  const colorMind = kind === "coord" && redo !== "same" && Math.random() < 0.5 ? roll(COORD_COLOR) : "";
   const task =
     kind === "coord"
       ? [
           "着ている服を、パーツごとに一文で書け。",
           "最低でも、上着かトップス、ボトムスかスカート、靴。見えていればインナーと靴下も分ける。",
           "各パーツに、色、生地、柄、装飾を一つずつ書け。無地なら無地と書け。",
-          "色は、指定された色の心理から外れない。心理の語は本文に書くな。",
+          colorMind ? "色は、指定された色の心理から外れない。心理の語は本文に書くな。" : "",
           "統一からバラバラまで、指定された揃え方に従え。いつも崩すな。いつも一色にもするな。",
           "属性が衣装を指名しているなら、その衣装の種類は替えず、パーツごとの色、生地、柄、装飾、着こなしだけを振れ。",
           "指名が無いなら、指定された振れ幅で作れ。鎧、制服、舞台衣装は、属性が求めていない限り使うな。",
           "左右の非対称は、属性か状況が求めていない限り書くな。",
           redo === "same" ? "" : roll(COORD_REACH),
           redo === "same" ? "" : roll(COORD_MATCH),
-          redo === "same" ? "" : roll(COORD_COLOR),
+          colorMind,
         ]
       : kind === "accessory"
         ? [
@@ -1335,9 +1336,11 @@ function extraRequest(
             : ""
         : kind === "coord"
           ? redo === "same"
-            ? "前回と同じ衣装の種類と、統一かバラバラかの揃え方、色の心理は保て。各パーツの組み合わせだけを替えろ。文は写すな。"
+            ? "前回と同じ衣装の種類と、統一かバラバラかの揃え方を保て。色の置き方も保て。各パーツの組み合わせだけを替えろ。文は写すな。"
             : redo === "shift"
-              ? "前回とは別の揃え方と、別の色の心理にしろ。前回の文は写すな。"
+              ? colorMind
+                ? "前回とは別の揃え方にしろ。色は指定した心理に移せ。前回の文は写すな。"
+                : "前回とは別の揃え方にしろ。色の心理は指定しない。前回の文は写すな。"
               : ""
           : redo === "same"
           ? "前回と同じ方向を保て。種類は残し、組み合わせだけを替えろ。文は写すな。"
