@@ -1,0 +1,349 @@
+/**
+ * 混ざらない二色の液体を指でかき混ぜる。WebGL2。
+ * 圧力は解かない。指の動きから「発散ゼロで、壁を越えない流れ」を式で直接作る。
+ * 色は phase（0=金, 1=紫）一枚だけで持ち、毎フレーム境界を立て直す。
+ */
+type StirOptions = { isFull: () => boolean; levelOf: () => number };
+
+export const STIR = {
+  size: 256, // 液体の格子
+  finger: 0.075, // 指の太さ（円の直径を1とする）
+  coast: 0.45, // 指のあとに残る流れの強さ
+  coastTime: 0.5, // 残る流れが弱まる秒数
+  gather: 0.03, // まとまりやすさ。0で筋が残り、0.1で早く玉に戻る
+};
+
+const MAX = 12;
+
+const VERT = `#version 300 es
+in vec2 aPos; out vec2 vUv;
+void main(){ vUv = aPos*0.5+0.5; gl_Position = vec4(aPos,0.,1.); }`;
+
+const HEAD = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uTex; uniform float uLevel;
+float inside(vec2 p){ return min(0.5 - length(p-0.5), uLevel - p.y); }
+`;
+
+// 流れ関数 psi の回転を速度にする。発散は常にゼロ。壁で psi=0 なので漏れない。
+const ADVECT =
+  HEAD +
+  `
+uniform vec4 uStroke[${MAX}]; uniform int uCount; uniform float uFinger; uniform float uStretch;
+float psi(vec2 p){
+  float s = 0.;
+  for(int i=0;i<uCount;i++){
+    vec2 r = p - uStroke[i].xy, d = uStroke[i].zw;
+    s += (d.x*r.y - d.y*r.x) * exp(-dot(r,r)/(2.*uFinger*uFinger));
+  }
+  return s * smoothstep(0., 0.09, inside(p));
+}
+vec2 flow(vec2 p){
+  const float h = 0.002;
+  return vec2(psi(p+vec2(0,h))-psi(p-vec2(0,h)), psi(p-vec2(h,0))-psi(p+vec2(h,0)))/(2.*h);
+}
+void main(){
+  vec2 mid = vUv - 0.5*flow(vUv);
+  vec2 from = vUv - flow(mid);
+  from.y *= uStretch;
+  o = vec4(texture(uTex, from).r, 0., 0., 1.);
+}`;
+
+// 境界を一定の細さに保つ（保存形）＋小さな粒をまとめる＋二色の量を元に戻す
+const SHARPEN =
+  HEAD +
+  `
+uniform float uGather; uniform float uShare;
+const float E = 0.8;
+float f(ivec2 q){ return texelFetch(uTex, clamp(q, ivec2(0), textureSize(uTex,0)-1), 0).r; }
+float flux(float a, float b, vec2 g, float along){
+  float m = 0.5*(a+b);
+  return E*(b-a) - m*(1.-m)*along/(length(g)+1e-4);
+}
+void main(){
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float c=f(q), l=f(q+ivec2(-1,0)), r=f(q+ivec2(1,0)), b=f(q+ivec2(0,-1)), t=f(q+ivec2(0,1));
+  float lb=f(q+ivec2(-1,-1)), rb=f(q+ivec2(1,-1)), lt=f(q+ivec2(-1,1)), rt=f(q+ivec2(1,1));
+  vec2 gr=vec2(r-c, .25*(t+rt-b-rb)), gl=vec2(c-l, .25*(t+lt-b-lb));
+  vec2 gt=vec2(.25*(r+rt-l-lt), t-c), gb=vec2(.25*(r+rb-l-lb), c-b);
+  float v = c + 0.2*(flux(c,r,gr,gr.x)-flux(l,c,gl,gl.x)+flux(c,t,gt,gt.y)-flux(b,c,gb,gb.y));
+  v += uGather*(l+r+b+t-4.*c - c*(1.-c)*(1.-2.*c)/(E*E));
+  vec4 mean = textureLod(uTex, vec2(.5), 20.);
+  if(mean.b > 0.01) v += clamp(4.*(uShare - mean.g/mean.b), -.05, .05)*4.*c*(1.-c);
+  v = clamp(v, 0., 1.);
+  float m = smoothstep(-.004, .004, inside(vUv));
+  o = vec4(v, v*m, m, 1.);
+}`;
+
+const DRAW =
+  HEAD +
+  `
+uniform float uTime; uniform float uFull;
+float ph(vec2 p){ return texture(uTex,p).r; }
+void main(){
+  vec2 p = vUv-0.5; float R = length(p), px = fwidth(vUv.x);
+  float surface = uLevel + sin(vUv.x*7.+uTime*.9)*.004;
+  float liquid = smoothstep(-px, px, surface - vUv.y);
+  float d = ph(vUv), w = max(fwidth(d), .02);
+  float side = smoothstep(.5-w, .5+w, d);
+  float deep = clamp((surface-vUv.y)/max(surface,.2), 0., 1.);
+  vec3 col = mix(mix(vec3(1.,.84,.4), vec3(.86,.5,.1), deep), mix(vec3(.66,.34,1.), vec3(.3,.08,.66), deep), side);
+  float h = 2.5/256.;
+  vec2 g = vec2(ph(vUv+vec2(h,0))-ph(vUv-vec2(h,0)), ph(vUv+vec2(0,h))-ph(vUv-vec2(0,h)));
+  col += dot(g, normalize(vec2(.6,-.8))) * .22;
+  col += vec3(1.,.96,.88)*smoothstep(3.*px, 0., abs(vUv.y-surface))*.45;
+  col = mix(col, vec3(1.,.97,.9), uFull*.14);
+  vec3 glass = vec3(.05,.025,.09);
+  col = mix(glass, col, liquid);
+  col *= 1. - .45*smoothstep(.3,.5,R);
+  col += vec3(1.)*exp(-dot(p-vec2(-.17,.24),p-vec2(-.17,.24))*90.)*.35;
+  col += vec3(.95,.88,1.)*smoothstep(.47,.495,R)*.35;
+  o = vec4(col, smoothstep(.5,.5-2.*px,R));
+}`;
+
+function openGl(canvas: HTMLCanvasElement) {
+  const gl = canvas.getContext("webgl2", {
+    alpha: true,
+    antialias: false,
+    depth: false,
+    premultipliedAlpha: false,
+  });
+  if (!gl) return null;
+  const ok =
+    gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float");
+  return ok ? gl : null;
+}
+
+function build(gl: WebGL2RenderingContext, source: string) {
+  const prog = gl.createProgram()!;
+  for (const [type, text] of [
+    [gl.VERTEX_SHADER, VERT],
+    [gl.FRAGMENT_SHADER, source],
+  ] as const) {
+    const sh = gl.createShader(type)!;
+    gl.shaderSource(sh, text);
+    gl.compileShader(sh);
+    // 黙って代替に落とすと原因が見えないので、必ず出す
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS))
+      console.error("mana-stir", gl.getShaderInfoLog(sh));
+    gl.attachShader(prog, sh);
+    gl.deleteShader(sh);
+  }
+  gl.bindAttribLocation(prog, 0, "aPos");
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error("mana-stir", gl.getProgramInfoLog(prog));
+    return null;
+  }
+  const at = new Map<string, WebGLUniformLocation | null>();
+  return {
+    prog,
+    loc: (n: string) =>
+      at.has(n) ? at.get(n)! : (at.set(n, gl.getUniformLocation(prog, n)), at.get(n)!),
+  };
+}
+
+type Finger = {
+  x: number;
+  y: number;
+  path: { x: number; y: number }[];
+  vx: number;
+  vy: number;
+  since: number;
+};
+type Eddy = { x: number; y: number; vx: number; vy: number };
+
+export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
+  // 使えない端末で本物の canvas を汚さないよう、先に別の canvas で試す
+  const probe = openGl(document.createElement("canvas"));
+  if (!probe) return null;
+  probe.getExtension("WEBGL_lose_context")?.loseContext();
+  const gl = openGl(canvas);
+  if (!gl) return null;
+  const advect = build(gl, ADVECT),
+    sharpen = build(gl, SHARPEN),
+    draw = build(gl, DRAW);
+  if (!advect || !sharpen || !draw) return null;
+
+  const N = STIR.size;
+  const quad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  const seed = new Float32Array(N * N * 4);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const e = x - N / 2 + Math.sin((y / N) * 6) * N * 0.04;
+      seed[(y * N + x) * 4] = 1 / (1 + Math.exp(-e / 0.8));
+    }
+  const levels = Math.floor(Math.log2(N)) + 1;
+  const tex = [0, 1].map(() => {
+    const t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA16F, N, N);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, seed);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    const f = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    return { t, f };
+  });
+  let read = 0;
+
+  const fingers = new Map<number, Finger>();
+  let eddies: Eddy[] = [];
+  const at = (e: PointerEvent) => {
+    const b = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - b.left) / Math.max(b.width, 1),
+      y: 1 - (e.clientY - b.top) / Math.max(b.height, 1),
+    };
+  };
+  const down = (e: PointerEvent) => {
+    canvas.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, { ...at(e), path: [], vx: 0, vy: 0, since: 0 });
+  };
+  const move = (e: PointerEvent) => fingers.get(e.pointerId)?.path.push(at(e));
+  const up = (e: PointerEvent) => void fingers.delete(e.pointerId);
+  canvas.style.touchAction = "none";
+  canvas.addEventListener("pointerdown", down);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerup", up);
+  canvas.addEventListener("pointercancel", up);
+
+  function pass(p: NonNullable<ReturnType<typeof build>>, level: number, setup: () => void) {
+    gl!.useProgram(p.prog);
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, tex[1 - read].f);
+    gl!.viewport(0, 0, N, N);
+    gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
+    gl!.uniform1f(p.loc("uLevel"), level);
+    setup();
+    gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
+    read = 1 - read;
+  }
+
+  const pack = new Float32Array(MAX * 4);
+  const started = performance.now();
+  let last = started,
+    shown = 0.5,
+    prev = 0.5,
+    frame = 0;
+
+  function tick(now: number) {
+    const dt = Math.min(0.033, Math.max(0.001, (now - last) / 1000));
+    last = now;
+    const full = options.isFull();
+    const target = full ? 1.02 : 0.5 + Math.min(1, Math.max(0, options.levelOf())) * 0.5;
+    shown += (target - shown) * (1 - Math.exp(-dt * (full ? 2 : 7)));
+
+    // このフレームの「移動量」を集める。間に来た pointermove は全部つなぐ
+    const moves: { x: number; y: number; dx: number; dy: number }[] = [];
+    for (const f of fingers.values()) {
+      const end = f.path.at(-1);
+      const dx = end ? end.x - f.x : 0,
+        dy = end ? end.y - f.y : 0;
+      const k = 1 - Math.exp(-dt * 25);
+      f.vx += (dx / dt - f.vx) * k;
+      f.vy += (dy / dt - f.vy) * k;
+      if (end && (dx || dy)) moves.push({ x: f.x, y: f.y, dx, dy });
+      f.since += dt;
+      if (f.since > 0.07 && Math.hypot(f.vx, f.vy) > 0.15) {
+        const s = Math.min(1, 1.5 / Math.hypot(f.vx, f.vy)) * STIR.coast;
+        eddies.push({ x: end?.x ?? f.x, y: end?.y ?? f.y, vx: f.vx * s, vy: f.vy * s });
+        f.since = 0;
+      }
+      if (end) {
+        f.x = end.x;
+        f.y = end.y;
+      }
+      f.path.length = 0;
+    }
+    eddies = eddies.filter((e) => Math.hypot(e.vx, e.vy) > 0.01).slice(-(MAX - 4));
+    const far = Math.max(
+      0,
+      ...moves.map((m) => Math.hypot(m.dx, m.dy)),
+      ...eddies.map((e) => Math.hypot(e.vx, e.vy) * dt),
+    );
+    const steps = Math.min(8, Math.max(1, Math.ceil(far / 0.025)));
+    gl!.disable(gl!.BLEND);
+    gl!.activeTexture(gl!.TEXTURE0);
+    for (let s = 0; s < steps; s++) {
+      let n = 0;
+      for (const m of moves.slice(0, 4))
+        pack.set(
+          [
+            m.x + (m.dx * (s + 0.5)) / steps,
+            m.y + (m.dy * (s + 0.5)) / steps,
+            m.dx / steps,
+            m.dy / steps,
+          ],
+          4 * n++,
+        );
+      for (const e of eddies) {
+        const h = dt / steps;
+        pack.set([e.x, e.y, e.vx * h, e.vy * h], 4 * n++);
+        e.x += e.vx * h;
+        e.y += e.vy * h;
+      }
+      const stretch = s === 0 ? prev / shown : 1;
+      pass(advect!, shown, () => {
+        gl!.uniform4fv(advect!.loc("uStroke[0]"), pack);
+        gl!.uniform1i(advect!.loc("uCount"), n);
+        gl!.uniform1f(advect!.loc("uFinger"), STIR.finger);
+        gl!.uniform1f(advect!.loc("uStretch"), stretch);
+      });
+      for (let k = 0; k < (steps > 2 ? 1 : 2); k++)
+        pass(sharpen!, shown, () => {
+          gl!.uniform1f(sharpen!.loc("uGather"), STIR.gather);
+          gl!.uniform1f(sharpen!.loc("uShare"), 0.5);
+        });
+    }
+    prev = shown;
+    const fade = Math.exp(-dt / STIR.coastTime);
+    for (const e of eddies) {
+      e.vx *= fade;
+      e.vy *= fade;
+    }
+    gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
+    gl!.generateMipmap(gl!.TEXTURE_2D);
+
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(2, Math.round(canvas.clientWidth * ratio)),
+      h = Math.max(2, Math.round(canvas.clientHeight * ratio));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    gl!.useProgram(draw!.prog);
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
+    gl!.viewport(0, 0, w, h);
+    gl!.uniform1f(draw!.loc("uLevel"), shown);
+    gl!.uniform1f(draw!.loc("uTime"), (now - started) / 1000);
+    gl!.uniform1f(draw!.loc("uFull"), full ? 1 : 0);
+    gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
+    frame = requestAnimationFrame(tick);
+  }
+  frame = requestAnimationFrame(tick);
+  canvas.dataset.mana = "stir";
+
+  return () => {
+    cancelAnimationFrame(frame);
+    canvas.removeEventListener("pointerdown", down);
+    canvas.removeEventListener("pointermove", move);
+    canvas.removeEventListener("pointerup", up);
+    canvas.removeEventListener("pointercancel", up);
+    for (const p of [advect, sharpen, draw]) gl.deleteProgram(p.prog);
+    for (const t of tex) {
+      gl.deleteTexture(t.t);
+      gl.deleteFramebuffer(t.f);
+    }
+    gl.deleteBuffer(quad);
+  };
+}
