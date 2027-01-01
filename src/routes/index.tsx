@@ -986,6 +986,16 @@ function Portrait() {
     | "pose"
     | "poseSame"
     | "poseShift"
+    | "coord"
+    | "coordSame"
+    | "coordShift"
+    | "accessory"
+    | "accessorySame"
+    | "accessoryShift"
+    | "gear"
+    | "gearSame"
+    | "gearShift"
+    | "reference"
     | "draw"
     | "same"
     | "motifs"
@@ -999,6 +1009,15 @@ function Portrait() {
   const [briefPattern, setBriefPattern] = useState("");
   const [scene, setScene] = useState<string | null>(null);
   const [pose, setPose] = useState<string | null>(null);
+  const [poseSkipped, setPoseSkipped] = useState(false);
+  const [coordOn, setCoordOn] = useState(false);
+  const [accessoryOn, setAccessoryOn] = useState(false);
+  const [gearOn, setGearOn] = useState(false);
+  const [refOn, setRefOn] = useState(false);
+  const [coord, setCoord] = useState<string | null>(null);
+  const [accessory, setAccessory] = useState<string | null>(null);
+  const [gear, setGear] = useState<string | null>(null);
+  const [refUrl, setRefUrl] = useState<string | null>(null);
   const [briefNames, setBriefNames] = useState<string[]>([]);
   const [drawnBrief, setDrawnBrief] = useState<string | null>(null);
   const [drawn, setDrawn] = useState<ReturnType<typeof readHand> | null>(null);
@@ -1015,6 +1034,16 @@ function Portrait() {
     | "pose"
     | "poseSame"
     | "poseShift"
+    | "coord"
+    | "coordSame"
+    | "coordShift"
+    | "accessory"
+    | "accessorySame"
+    | "accessoryShift"
+    | "gear"
+    | "gearSame"
+    | "gearShift"
+    | "reference"
     | "draw"
     | "same"
     | "motifs"
@@ -1045,6 +1074,11 @@ function Portrait() {
         setBriefPattern("");
         setScene(null);
         setPose(null);
+        setPoseSkipped(false);
+        setCoord(null);
+        setAccessory(null);
+        setGear(null);
+        setRefUrl(null);
         setBriefNames([]);
       }
       if (next.replace(/\u0001/g, "")) sig = next;
@@ -1220,6 +1254,11 @@ function Portrait() {
       setBriefPattern(res.pattern ?? "");
       setScene(null);
       setPose(null);
+      setPoseSkipped(false);
+      setCoord(null);
+      setAccessory(null);
+      setGear(null);
+      setRefUrl(null);
       setBriefNames(live.cards.map((card) => card.name));
       setCaption(postText(live.cards.map((card) => card.name), res.brief));
       if (first) {
@@ -1261,6 +1300,7 @@ function Portrait() {
       await gachaOpen("text", "scene");
       setScene(res.scene);
       setPose(null);
+      setPoseSkipped(false);
     } catch (e) {
       gachaStop();
       setError(failMessage(e, "状況を作れませんでした。もう一度どうぞ。"));
@@ -1295,10 +1335,111 @@ function Portrait() {
       if (res.skipped) gachaStop();
       else await gachaOpen("text", "pose");
       setPose(res.skipped ? null : res.pose);
+      if (!res.skipped) setPoseSkipped(false);
     } catch (e) {
       gachaStop();
       setError(failMessage(e, "ポーズを作れませんでした。もう一度どうぞ。"));
       setErrorAt(slot);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function writeExtra(kind: "coord" | "accessory" | "gear", redo: "" | "same" | "shift" = "") {
+    const live = readHand();
+    const slot = (redo === "same" ? `${kind}Same` : redo === "shift" ? `${kind}Shift` : kind) as
+      | "coord"
+      | "coordSame"
+      | "coordShift"
+      | "accessory"
+      | "accessorySame"
+      | "accessoryShift"
+      | "gear"
+      | "gearSame"
+      | "gearShift";
+    const current = kind === "coord" ? coord : kind === "accessory" ? accessory : gear;
+    const fail =
+      kind === "coord"
+        ? "コーデを作れませんでした。もう一度どうぞ。"
+        : kind === "accessory"
+          ? "アクセサリーを作れませんでした。もう一度どうぞ。"
+          : "装備を作れませんでした。もう一度どうぞ。";
+    if (!brief || !scene || live.cards.length !== 6) {
+      splash(slot, "先に文章と状況を作ってください。");
+      return;
+    }
+    setJob(slot);
+    setBusy(true);
+    clearSplash();
+    gachaStart("text");
+    try {
+      const res = await streamJob<{ ok: boolean; error?: string; text: string; choice?: string }>(
+        "extra",
+        { cards: live.cards, brief, scene, previous: redo ? (current ?? "") : "", redo, slot: kind },
+        setPulse,
+      );
+      if (!res?.ok) {
+        gachaStop();
+        splash(slot, reasonFrom(res) || fail);
+        return;
+      }
+      await gachaOpen("text", kind);
+      if (kind === "coord") setCoord(res.text);
+      else if (kind === "accessory") setAccessory(res.text);
+      else setGear(res.text);
+      setRefUrl(null);
+      if (res.choice) {
+        setHint(res.choice);
+        setHintAt(slot);
+      }
+    } catch (e) {
+      gachaStop();
+      setError(failMessage(e, fail));
+      setErrorAt(slot);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function writeReference() {
+    const live = readHand();
+    if (live.cards.length !== 6) {
+      splash("reference", "先に6枚引いてください。");
+      return;
+    }
+    const picked = {
+      coord: coordOn ? (coord ?? "") : "",
+      accessory: accessoryOn ? (accessory ?? "") : "",
+      gear: gearOn ? (gear ?? "") : "",
+    };
+    if (!picked.coord && !picked.accessory && !picked.gear) {
+      splash("reference", "先にコーデ、アクセサリー、装備のどれかを作ってください。");
+      return;
+    }
+    setJob("reference");
+    setBusy(true);
+    clearSplash();
+    gachaStart("image");
+    try {
+      const res = await streamJob<{ ok: boolean; error?: string; url?: string }>(
+        "reference",
+        { cards: live.cards, ...picked, clientId: keepClientId() },
+        setPulse,
+      );
+      if (!res?.ok || !res.url) {
+        gachaStop();
+        splash("reference", reasonFrom(res) || "参照画像を作れませんでした。もう一度どうぞ。");
+        window.dispatchEvent(new CustomEvent("attr-usage"));
+        return;
+      }
+      await gachaOpen("image", "reference");
+      setRefUrl(res.url);
+      window.dispatchEvent(new CustomEvent("attr-usage"));
+    } catch (e) {
+      gachaStop();
+      setError(failMessage(e, "参照画像を作れませんでした。もう一度どうぞ。"));
+      setErrorAt("reference");
+      window.dispatchEvent(new CustomEvent("attr-usage"));
     } finally {
       setBusy(false);
     }
@@ -1330,8 +1471,8 @@ function Portrait() {
       splash(slot, "先に文章と状況を作ってください。");
       return;
     }
-    if (!poseSpecified(brief) && !pose) {
-      splash(slot, "先にポーズを作ってください。");
+    if (poseNeeded && !pose && !poseSkipped) {
+      splash(slot, "ポーズを作るか、スキップしてください。");
       return;
     }
     if (redraw && !url) {
@@ -1361,7 +1502,11 @@ function Portrait() {
         clientId: keepClientId(),
         brief,
         scene,
-        pose: pose ?? "",
+        pose: poseSkipped ? "" : (pose ?? ""),
+        coord: coordOn ? (coord ?? "") : "",
+        accessory: accessoryOn ? (accessory ?? "") : "",
+        gear: gearOn ? (gear ?? "") : "",
+        referenceUrl: refOn ? (refUrl ?? "") : "",
       }, setPulse);
       if (!res || typeof res.ok !== "boolean") {
         gachaStop();
@@ -1428,8 +1573,8 @@ function Portrait() {
   }
 
   const poseNeeded = Boolean(brief && !poseSpecified(brief));
-  const readyToDraw = Boolean(brief && scene && (!poseNeeded || pose));
-  const poseSkip = Boolean(brief) && !poseNeeded;
+  const readyToDraw = Boolean(brief && scene && (!poseNeeded || pose || poseSkipped));
+  const poseSkip = (Boolean(brief) && !poseNeeded) || poseSkipped;
   const stages = [
     { id: "brief", label: "文章", done: Boolean(brief), skip: false },
     { id: "scene", label: "状況", done: Boolean(scene), skip: false },
@@ -1544,32 +1689,162 @@ function Portrait() {
         ) : null}
         {brief && scene && poseNeeded ? (
           <div className="stageBlock">
-            {pose ? (
-              <div data-reveal="pose">
-                <InkText key={pose} text={pose} scene />
-              </div>
-            ) : null}
-            {pose ? (
-              <div className="redoPair" aria-label="ポーズの作り直し">
-                <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
-                  {busy && job === "poseSame" ? "同じ動きで作り直しています…" : "同じ動きで作り直す"}
+            {poseSkipped && !pose ? (
+              <>
+                <p className="portraitNote">ポーズは付けない</p>
+                <button className="ghost" type="button" disabled={busy} onClick={() => setPoseSkipped(false)}>
+                  ポーズを足す
                 </button>
-                <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("shift")}>
-                  {busy && job === "poseShift" ? "別の動きで作り直しています…" : "別の動きで作り直す"}
-                </button>
-              </div>
+              </>
             ) : (
-              <button className="draw" type="button" disabled={busy} onClick={() => void writeBodyPose("")}>
-                {busy && job === "pose" ? "ポーズを考えています…" : "ポーズを考える"}
-              </button>
+              <>
+                {pose ? (
+                  <div data-reveal="pose">
+                    <InkText key={pose} text={pose} scene />
+                  </div>
+                ) : null}
+                {pose ? (
+                  <div className="redoPair" aria-label="ポーズの作り直し">
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("same")}>
+                      {busy && job === "poseSame" ? "同じ動きで作り直しています…" : "同じ動きで作り直す"}
+                    </button>
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeBodyPose("shift")}>
+                      {busy && job === "poseShift" ? "別の動きで作り直しています…" : "別の動きで作り直す"}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="redoPair">
+                    <button className="draw" type="button" disabled={busy} onClick={() => void writeBodyPose("")}>
+                      {busy && job === "pose" ? "ポーズを考えています…" : "ポーズを考える"}
+                    </button>
+                    <button
+                      className="ghost"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setPose(null);
+                        setPoseSkipped(true);
+                      }}
+                    >
+                      スキップ
+                    </button>
+                  </div>
+                )}
+                {pose ? (
+                  <button
+                    className="ghost"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setPose(null);
+                      setPoseSkipped(true);
+                    }}
+                  >
+                    ポーズを外す
+                  </button>
+                ) : null}
+                {near("pose")}
+                {near("poseSame")}
+                {near("poseShift")}
+              </>
             )}
-            {near("pose")}
-            {near("poseSame")}
-            {near("poseShift")}
           </div>
         ) : null}
         {readyToDraw ? (
           <>
+            <div className="styleField">
+              <span>足すもの</span>
+              <div className="stylePresets" role="group" aria-label="絵に足すもの">
+                <button type="button" className="ghost" aria-pressed={coordOn} onClick={() => { setCoordOn((on) => !on); setRefUrl(null); }}>
+                  コーデ
+                </button>
+                <button type="button" className="ghost" aria-pressed={accessoryOn} onClick={() => { setAccessoryOn((on) => !on); setRefUrl(null); }}>
+                  アクセサリー
+                </button>
+                <button type="button" className="ghost" aria-pressed={gearOn} onClick={() => { setGearOn((on) => !on); setRefUrl(null); }}>
+                  装備
+                </button>
+                <button type="button" className="ghost" aria-pressed={refOn} onClick={() => setRefOn((on) => !on)}>
+                  参照画像
+                </button>
+              </div>
+            </div>
+            {coordOn ? (
+              <div className="stageBlock" data-reveal="coord">
+                {coord ? <InkText key={coord} text={coord} scene /> : null}
+                {coord ? (
+                  <div className="redoPair" aria-label="コーデの作り直し">
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeExtra("coord", "same")}>
+                      {busy && job === "coordSame" ? "同じコーデで作り直しています…" : "同じコーデで作り直す"}
+                    </button>
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeExtra("coord", "shift")}>
+                      {busy && job === "coordShift" ? "別のコーデにしています…" : "別のコーデにする"}
+                    </button>
+                  </div>
+                ) : (
+                  <button className="draw" type="button" disabled={busy} onClick={() => void writeExtra("coord")}>
+                    {busy && job === "coord" ? "コーデを考えています…" : "コーデを考える"}
+                  </button>
+                )}
+                {near("coord")}
+                {near("coordSame")}
+                {near("coordShift")}
+              </div>
+            ) : null}
+            {accessoryOn ? (
+              <div className="stageBlock" data-reveal="accessory">
+                {accessory ? <InkText key={accessory} text={accessory} scene /> : null}
+                {accessory ? (
+                  <div className="redoPair" aria-label="アクセサリーの作り直し">
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeExtra("accessory", "same")}>
+                      {busy && job === "accessorySame" ? "同じ種類で作り直しています…" : "同じ種類で作り直す"}
+                    </button>
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeExtra("accessory", "shift")}>
+                      {busy && job === "accessoryShift" ? "別の物にしています…" : "別の物にする"}
+                    </button>
+                  </div>
+                ) : (
+                  <button className="draw" type="button" disabled={busy} onClick={() => void writeExtra("accessory")}>
+                    {busy && job === "accessory" ? "アクセサリーを考えています…" : "アクセサリーを足す"}
+                  </button>
+                )}
+                {near("accessory")}
+                {near("accessorySame")}
+                {near("accessoryShift")}
+              </div>
+            ) : null}
+            {gearOn ? (
+              <div className="stageBlock" data-reveal="gear">
+                {gear ? <InkText key={gear} text={gear} scene /> : null}
+                {gear ? (
+                  <div className="redoPair" aria-label="装備の作り直し">
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeExtra("gear", "same")}>
+                      {busy && job === "gearSame" ? "同じ装備で作り直しています…" : "同じ装備で作り直す"}
+                    </button>
+                    <button className="ghost" type="button" disabled={busy} onClick={() => void writeExtra("gear", "shift")}>
+                      {busy && job === "gearShift" ? "別の装備にしています…" : "別の装備にする"}
+                    </button>
+                  </div>
+                ) : (
+                  <button className="draw" type="button" disabled={busy} onClick={() => void writeExtra("gear")}>
+                    {busy && job === "gear" ? "装備を考えています…" : "装備を足す"}
+                  </button>
+                )}
+                {near("gear")}
+                {near("gearSame")}
+                {near("gearShift")}
+              </div>
+            ) : null}
+            {refOn ? (
+              <div className="stageBlock" data-reveal="reference">
+                {refUrl ? <img className="refSheet" src={refUrl} alt="参照画像" /> : null}
+                <button className="draw" type="button" disabled={busy} onClick={() => void writeReference()}>
+                  {busy && job === "reference" ? "参照画像を作っています…" : refUrl ? "参照画像を作り直す" : "参照画像を作る"}
+                </button>
+                <p className="portraitNote">絵の回数を使います。描くときにこの画像を重ねます。</p>
+                {near("reference")}
+              </div>
+            ) : null}
             <label className="styleField">
               <span>テイスト</span>
               <input

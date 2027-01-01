@@ -1136,6 +1136,161 @@ export const writePose = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => runPose(context.userId, data));
 
+type ExtraKind = "coord" | "accessory" | "gear";
+
+const EXTRA_FALLBACK: Record<ExtraKind, string> = {
+  coord: "色は一色に近く、生地は一種類。柄は無地か、細い線を一つだけ。",
+  accessory: "小さな金具を一つ。髪か襟につけ、それ以外は足さない。",
+  gear: "掌に収まる単純な装置を一つ。光らず、脇に持つ。",
+};
+
+function extraRequest(
+  kind: ExtraKind,
+  cards: CardIn[],
+  brief: string,
+  scene: string,
+  previous: string,
+  redo: "" | "same" | "shift",
+) {
+  const task =
+    kind === "coord"
+      ? [
+          "この人の服のコーディネートを2文で書け。",
+          "色、生地、柄、その組み合わせだけ。",
+          "属性が衣装を指名しているなら、その衣装は替えず、色と生地と柄だけを足せ。",
+          "指名が無いなら、着られる普段着か、その人らしい一着。鎧や制服に寄せるな。",
+        ]
+      : kind === "accessory"
+        ? [
+            "この人のオリジナルのアクセサリーを1文で書け。",
+            "何で、どこにつけるか。身につけるか、そばに置くか。",
+            "薔薇、鎖、十字架、金の縁、硝子の小瓶は、属性が求めていない限り使うな。",
+            "主役はアクセサリーにしない。この人の記号にする。",
+          ]
+        : [
+            "この人のオリジナルの装備か装置を1文で書け。",
+            "形、素材、大きさ。巨大でもよいが、もう一人のキャラや乗り物の主役にはしない。",
+            "身につける、手にする、そばに置く、のどれか。",
+            "武器の属性があるなら、それと矛盾させない。無いなら武器にしない。",
+          ];
+  const steer =
+    redo === "same"
+      ? "前回と同じ方向を保て。種類は残し、組み合わせだけを替えろ。文は写すな。"
+      : redo === "shift"
+        ? "前回とは別の方向にしろ。色、柄、物を替えろ。前回の名詞は使うな。"
+        : "";
+  return [
+    ...task,
+    READING_RULE,
+    PLAIN_PROSE,
+    "ポーズは書くな。心情は書くな。場所は書くな。前置きと注釈は書くな。",
+    "本文だけを返す。",
+    steer,
+    previous ? `前回: ${previous}` : "",
+    writerLine(cards, "picture"),
+    cardLines(cards),
+    `フレーバー。繰り返すな: ${brief}`,
+    scene ? `状況。繰り返すな: ${scene}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export async function runExtra(
+  userId: string,
+  data: {
+    cards: CardIn[];
+    brief: string;
+    scene: string;
+    previous: string;
+    redo: "" | "same" | "shift";
+    slot: ExtraKind;
+  },
+  note?: JobNote,
+) {
+  const blocked =
+    blockedName(data.cards) || rejectPortraitText("style", data.brief) || rejectPortraitText("style", data.scene);
+  if (blocked) return { ok: false as const, error: blocked };
+  if (!allowText(userId)) return { ok: false as const, error: "文章が多すぎます。少し待ってください。" };
+  const apiKey = process.env.XAI_API_KEY;
+  if (!apiKey) return { ok: false as const, error: "この環境では文章を作れません。" };
+  note?.("足すものを考えています", 0.4);
+  let text = "";
+  try {
+    const raw = await askBrief(apiKey, extraRequest(data.slot, data.cards, data.brief, data.scene, data.previous, data.redo), 0.7);
+    text = keepBrief(stripPictureNotes(raw), data.cards) ?? "";
+  } catch {
+    text = "";
+  }
+  note?.("足すものができました", 0.96);
+  if (!text) return { ok: true as const, text: EXTRA_FALLBACK[data.slot], choice: "指定が作れなかったので、控えめな形にしました。" };
+  return { ok: true as const, text, choice: "" };
+}
+
+export async function runReference(
+  userId: string,
+  data: { cards: CardIn[]; coord: string; accessory: string; gear: string; clientId: string },
+  note?: JobNote,
+) {
+  const blocked = [
+    rejectPortraitText("style", data.coord),
+    rejectPortraitText("style", data.accessory),
+    rejectPortraitText("style", data.gear),
+    blockedName(data.cards),
+  ].find(Boolean);
+  if (blocked) return { ok: false as const, error: blocked };
+  if (!data.coord && !data.accessory && !data.gear) {
+    return { ok: false as const, error: "先にコーデ、アクセサリー、装備のどれかを作ってください。" };
+  }
+  const apiKey = process.env.XAI_API_KEY;
+  if (!apiKey) return { ok: false as const, error: "この環境では絵を生成できません。" };
+  const slot = await takeSlot(userId);
+  if (!slot || slot.ok !== true) return { ok: false as const, error: slot?.error ?? "いまは描けません。もう一度どうぞ。" };
+  let done = false;
+  try {
+    note?.("参照を描いています", 0.45);
+    const prompt = [
+      "A design reference sheet on a plain light background.",
+      "No person, no face, no hands, no pose, no scene, no letters, no labels.",
+      "Show only these designs, separated, one view each:",
+      data.coord ? `Clothing colors, fabric, and pattern: ${data.coord}` : "",
+      data.accessory ? `One accessory: ${data.accessory}` : "",
+      data.gear ? `One device or piece of equipment. It may be oversized: ${data.gear}` : "",
+      "Flat clear views. Not a character illustration.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const res = await fetch("https://api.x.ai/v1/images/generations", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: AbortSignal.timeout(70_000),
+      body: JSON.stringify({
+        model: "grok-imagine-image-2.0",
+        prompt,
+        n: 1,
+        resolution: "2k",
+        quality: "auto",
+        response_format: "url",
+      }),
+    });
+    if (!res.ok) return { ok: false as const, error: await failureReason(res) };
+    const body = (await res.json()) as { data?: { url?: string }[] } | null;
+    const url = body?.data?.[0]?.url;
+    if (!url || !url.startsWith("https://")) return { ok: false as const, error: "参照画像のURLが返りませんでした。" };
+    await addPortraitUse(data.clientId);
+    done = true;
+    note?.("参照ができました", 0.96);
+    return { ok: true as const, url };
+  } catch {
+    return { ok: false as const, error: "参照画像を作れませんでした。もう一度どうぞ。" };
+  } finally {
+    if (!done) await releaseSlot(slot.id);
+  }
+}
+
 function widerThanWaist(cards: CardIn[]) {
   return cards.some(
     (card) =>
@@ -1943,6 +2098,13 @@ function promptFor(
   steerOrnament: boolean,
   safeOrnament = false,
   dropStray = false,
+  extras: { coord: string; accessory: string; gear: string; reference: boolean; withPrevious: boolean } = {
+    coord: "",
+    accessory: "",
+    gear: "",
+    reference: false,
+    withPrevious: false,
+  },
 ) {
   const bright = Math.random() < 0.5 && !askedForDark(cards);
   const frame = widerThanWaist(cards)
@@ -1966,6 +2128,14 @@ function promptFor(
     faceLine(cards),
     `情感。心情だけ。文字にしない: ${brief}`,
     `状況。場所と空気。文字にしない。背景は脇役: ${scene}`,
+    extras.coord ? `服の色、生地、柄、組み合わせ。指名された衣装は替えるな: ${extras.coord}` : "",
+    extras.accessory ? `オリジナルのアクセサリー。この人の記号として、身につけるか持つ、そばに置く。主役にするな: ${extras.accessory}` : "",
+    extras.gear ? `オリジナルの装備か装置。巨大でもよい。もう一人や乗り物の主役にするな: ${extras.gear}` : "",
+    extras.reference && extras.withPrevious
+      ? "Two images are attached. The first is the previous picture of this person. The second is a design sheet. Keep the person from the first. Take colors, cloth, patterns, the accessory, and the device from the second. Do not draw the sheet, swatches, or labels."
+      : extras.reference
+        ? "The attached image is a design sheet, not the picture to copy. Move its colors, cloth, patterns, accessory, and device onto this one person. Do not draw the sheet, swatches, labels, or a second figure."
+        : "",
     frame,
     "Where those texts are silent, add only this:",
     gaps.text,
@@ -2063,7 +2233,7 @@ async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[], sw
 
 export const drawPortrait = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { cards?: CardIn[]; mode?: string; negative?: string; style?: string; detail?: string; shift?: boolean; redraw?: string; previousUrl?: string; clientId?: string; brief?: string; scene?: string; pose?: string }) => {
+  .validator((input: { cards?: CardIn[]; mode?: string; negative?: string; style?: string; detail?: string; shift?: boolean; redraw?: string; previousUrl?: string; clientId?: string; brief?: string; scene?: string; pose?: string; coord?: string; accessory?: string; gear?: string; referenceUrl?: string }) => {
     const mode = MODES.includes(input?.mode as Mode) ? (input.mode as Mode) : null;
     const cards = sixCards(input);
     if (!mode) throw new Error("手札が揃っていません");
@@ -2076,7 +2246,11 @@ export const drawPortrait = createServerFn({ method: "POST" })
     const brief = clean(String(input?.brief ?? ""), 900);
     const scene = clean(String(input?.scene ?? ""), 700);
     const pose = clean(String(input?.pose ?? ""), 300);
-    return { cards, mode, negative, style, detail, redraw, previousUrl, clientId, brief, scene, pose };
+    const coord = clean(String(input?.coord ?? ""), 320);
+    const accessory = clean(String(input?.accessory ?? ""), 320);
+    const gear = clean(String(input?.gear ?? ""), 320);
+    const referenceUrl = clean(String(input?.referenceUrl ?? ""), 800);
+    return { cards, mode, negative, style, detail, redraw, previousUrl, clientId, brief, scene, pose, coord, accessory, gear, referenceUrl };
   })
   .handler(async ({ data, context }) => runDraw(context.userId, data));
 
@@ -2094,6 +2268,10 @@ export async function runDraw(
     brief: string;
     scene: string;
     pose: string;
+    coord: string;
+    accessory: string;
+    gear: string;
+    referenceUrl: string;
   },
   note?: JobNote,
 ) {
@@ -2109,6 +2287,9 @@ export async function runDraw(
         rejectPortraitText("style", data.brief),
         rejectPortraitText("style", data.scene),
         rejectPortraitText("style", data.pose),
+        rejectPortraitText("style", data.coord),
+        rejectPortraitText("style", data.accessory),
+        rejectPortraitText("style", data.gear),
         blockedName(data.cards),
       ].find(Boolean);
       if (blocked) return { ok: false as const, error: blocked };
@@ -2160,6 +2341,7 @@ export async function runDraw(
       }
       if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
       const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";
+      const referenceUrl = data.redraw === "same" || !allowedImageHost(data.referenceUrl) ? "" : data.referenceUrl;
       negative = unbanAsked(data.cards, negative);
       prompt = promptFor(
         data.cards,
@@ -2176,6 +2358,13 @@ export async function runDraw(
         data.redraw !== "same",
         redrawing,
         Boolean(data.redraw),
+        {
+          coord: data.coord,
+          accessory: data.accessory,
+          gear: data.gear,
+          reference: Boolean(referenceUrl),
+          withPrevious: Boolean(editUrl && referenceUrl),
+        },
       );
       note?.("線を結んでいます", 0.6);
       const imageBody: Record<string, unknown> = {
@@ -2186,32 +2375,43 @@ export async function runDraw(
         quality: "auto",
         response_format: "url",
       };
-      if (editUrl) imageBody.image = { url: editUrl, type: "image_url" };
-      let res: Response | undefined;
-      note?.("描いています", 0.72);
-      try {
-        res = await fetch("https://api.x.ai/v1/images/generations", {
+      const sources = [editUrl, referenceUrl].filter((item, index, all) => item && all.indexOf(item) === index);
+      if (sources.length === 1) imageBody.image = { url: sources[0], type: "image_url" };
+      const postImage = (path: string, body: Record<string, unknown>) =>
+        fetch(`https://api.x.ai/v1/images/${path}`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${apiKey}`,
           },
           signal: AbortSignal.timeout(70_000),
-          body: JSON.stringify(imageBody),
+          body: JSON.stringify(body),
         });
-        if (editUrl && res && res.status === 400) {
+      let res: Response | undefined;
+      note?.("描いています", 0.72);
+      try {
+        if (sources.length > 1) {
+          note?.("参照を重ねています", 0.68);
+          const edited = await postImage("edits", {
+            model: imageBody.model,
+            prompt: imageBody.prompt,
+            n: 1,
+            response_format: "url",
+            images: sources.map((url) => ({ url, type: "image_url" })),
+          });
+          if (edited.ok) res = edited;
+          else {
+            imageBody.image = { url: sources[0], type: "image_url" };
+            res = await postImage("generations", imageBody);
+          }
+        } else {
+          res = await postImage("generations", imageBody);
+        }
+        if (sources.length && res && res.status === 400) {
           note?.("描き直しています", 0.84);
           delete imageBody.image;
           freshDraw = true;
-          res = await fetch("https://api.x.ai/v1/images/generations", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${apiKey}`,
-            },
-            signal: AbortSignal.timeout(70_000),
-            body: JSON.stringify(imageBody),
-          });
+          res = await postImage("generations", imageBody);
         }
       } catch {
         return { ok: false as const, error: "絵のサーバーに届きませんでした。通信を確認してもう一度どうぞ。", prompt, brief, scene };
@@ -2247,7 +2447,11 @@ export async function runDraw(
         prompt,
         brief,
         scene,
-        choice: freshDraw ? "元の絵を参考にできなかったので、新しく描きました。" : "",
+        choice: freshDraw
+          ? editUrl
+            ? "元の絵を参考にできなかったので、新しく描きました。"
+            : "参照画像を重ねられなかったので、文章の指示だけで描きました。"
+          : "",
         negative: data.redraw === "shift" || data.redraw === "motifs" ? negative : undefined,
       };
     } catch (e) {
@@ -2275,6 +2479,11 @@ export function parseJob(kind: unknown, input: {
   redraw?: string;
   previousUrl?: string;
   clientId?: string;
+  slot?: string;
+  coord?: string;
+  accessory?: string;
+  gear?: string;
+  referenceUrl?: string;
 }) {
   if (kind === "brief") {
     return { kind: "brief" as const, data: { cards: sixCards(input), ...flavorRedo(input) } };
@@ -2303,6 +2512,42 @@ export function parseJob(kind: unknown, input: {
       },
     };
   }
+  if (kind === "extra") {
+    const rawSlot = input?.slot;
+    const slot: ExtraKind | "" =
+      rawSlot === "coord" || rawSlot === "accessory" || rawSlot === "gear" ? rawSlot : "";
+    if (!slot) throw new Error("不明な作業です");
+    const brief = clean(String(input?.brief ?? ""), 900);
+    if (!brief) throw new Error("先に文章を作ってください");
+    const redo: "" | "same" | "shift" = input?.redo === "same" || input?.redo === "shift" ? input.redo : "";
+    return {
+      kind: "extra" as const,
+      data: {
+        cards: sixCards(input),
+        brief,
+        scene: clean(String(input?.scene ?? ""), 700),
+        previous: redo ? clean(String(input?.previous ?? ""), 320) : "",
+        redo,
+        slot,
+      },
+    };
+  }
+  if (kind === "reference") {
+    const coord = clean(String(input?.coord ?? ""), 320);
+    const accessory = clean(String(input?.accessory ?? ""), 320);
+    const gear = clean(String(input?.gear ?? ""), 320);
+    if (!coord && !accessory && !gear) throw new Error("先にコーデ、アクセサリー、装備のどれかを作ってください");
+    return {
+      kind: "reference" as const,
+      data: {
+        cards: sixCards(input),
+        coord,
+        accessory,
+        gear,
+        clientId: clean(String(input?.clientId ?? ""), 64),
+      },
+    };
+  }
   if (kind === "draw") {
     const mode = MODES.includes(input?.mode as Mode) ? (input.mode as Mode) : null;
     const cards = sixCards(input);
@@ -2322,6 +2567,10 @@ export function parseJob(kind: unknown, input: {
         brief: clean(String(input?.brief ?? ""), 900),
         scene: clean(String(input?.scene ?? ""), 700),
         pose: clean(String(input?.pose ?? ""), 300),
+        coord: clean(String(input?.coord ?? ""), 320),
+        accessory: clean(String(input?.accessory ?? ""), 320),
+        gear: clean(String(input?.gear ?? ""), 320),
+        referenceUrl: clean(String(input?.referenceUrl ?? ""), 800),
       },
     };
   }

@@ -1625,6 +1625,12 @@ details[open] summary:after {
 .portrait .styleField textarea.promptView {
   min-height: 64px;
 }
+.refSheet {
+  display: block;
+  width: min(100%, 220px);
+  margin-top: 8px;
+  border-radius: 12px;
+}
 .portraitNote {
   margin: 6px 0 0;
   color: var(--muted);
