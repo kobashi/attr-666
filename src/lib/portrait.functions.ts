@@ -1654,12 +1654,25 @@ const OPEN_GAZES = [
   "looking toward a nearby lamp or screen at eye level",
 ];
 
+function faceNotes(cards: CardIn[]) {
+  return faceCards(cards)
+    .map((card) => {
+      const note = noteFor(card);
+      return note ? `${card.name}は${note}` : "";
+    })
+    .filter(Boolean)
+    .join("。");
+}
+
 function faceCast(cards: CardIn[], hint: string, previous = "") {
   const text = `${hint}\n${cards.map((card) => card.name).join("\n")}`;
   const named = faceCards(cards).map((card) => card.name);
   const blank = /無表情|無感情|無愛想|クーデレ|塩顔|ダウナー/.test(text);
   const pretty = /美形|美人|イケメン|美女|アイドル|王子|王女|ヒロイン|主人公/.test(text);
-  const brow = roll(["high brows", "low straight brows", "uneven brows", "thin arched brows", "thick brows"]);
+  const maro = named.some((name) => name === "麻呂眉" || name === "磨呂眉");
+  const brow = maro
+    ? "short thick rounded maromayu brows painted just above the brow line, natural brows absent"
+    : roll(["high brows", "low straight brows", "uneven brows", "thin arched brows", "thick brows"]);
   const eye = roll(["narrow eyes", "wide-set eyes", "heavy-lidded eyes", "small sharp eyes", "large calm eyes", "almond eyes"]);
   const nose = roll(["a short nose", "a straight nose", "a broad nose", "a long nose"]);
   const mouth = roll(["a small mouth", "a thin mouth", "a wide mouth", "a closed mouth"]);
@@ -1691,6 +1704,7 @@ function faceDraftOk(text: string) {
 
 function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string, redo: "" | "same" | "shift" = "") {
   const named = faceCards(cards).map((card) => card.name).join("、");
+  const notes = faceNotes(cards);
   const steer =
     redo === "same"
       ? "前回と同じ顔立ちの方向を保て。眉や目の種類は残し、大きさ、高さ、左右のずれだけを替えろ。文は写すな。"
@@ -1702,6 +1716,7 @@ function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string
     "眉の高さ、目の大きさ、鼻、口、輪郭、左右のずれを一つ、肌の仕上げ、をその一文に入れろ。",
     faceRole(cards),
     named ? `指名された目、表情、メイクは残し、その周りの部品を替えろ: ${named}` : "目の形を、毎回同じアニメ目に戻すな。",
+    notes ? `顔の指名は次の意味で描け。別の読みや別の眉にするな: ${notes}` : "",
     "無表情も美形も、結果としてあってよい。禁止の説明は書くな。",
     "服、ポーズ、場所、心情、役の解説は書くな。",
     steer,
@@ -1717,11 +1732,13 @@ function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string
 
 function faceReviewAsk(draft: string, cards: CardIn[]) {
   const named = faceCards(cards).map((card) => card.name).join("、");
+  const notes = faceNotes(cards);
   return [
     "次の顔の文を読め。",
     "役の説明や、禁止の文だけなら捨てて、眉、目、鼻、口、輪郭、肌が分かる一文に書き直せ。",
     "無表情や美形はそのまま残してよい。美形だから捨てるな。",
     named ? `指名された目、表情、メイクは残す: ${named}` : "",
+    notes ? `指名の意味は保て: ${notes}` : "",
     "すでに部品が二つ以上あれば、文をそのまま返せ。",
     "英文の一文だけを返せ。",
     `文: ${draft}`,
