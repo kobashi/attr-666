@@ -1183,7 +1183,7 @@ type ExtraKind = "coord" | "accessory" | "gear";
 const COORD_REACH = [
   "今回の振れ幅は大人しい。色は近く、柄は小さい。無地でもよい。",
   "今回の振れ幅は普段着。着られる範囲で、色か柄の片方だけを少し外す。",
-  "今回の振れ幅は挑戦。色の衝突、変な丈、左右非対称、重なるレイヤー、見慣れない柄の組み合わせまで行ってよい。",
+  "今回の振れ幅は挑戦。色の衝突、変な丈、重なるレイヤー、見慣れない柄の組み合わせまで行ってよい。左右を崩す必要はない。",
   "今回の振れ幅は実験。着られるファッションのまま、シルエットか素材を一つ大きく外す。奇抜でも、鎧や制服や舞台衣装には逃げるな。",
 ];
 
@@ -1197,8 +1197,45 @@ const COORD_FALLBACK = [
   "色は一色に近く、生地は一種類。柄は無地か、細い線を一つだけ。",
   "近い二色。生地の違う布を二枚重ね、柄は細かい格子。",
   "上下で色を大きく外す。丈は違い、片側だけ布を足す。",
-  "日常の服の形のまま、大きな柄を一種類。左右は非対称。",
+  "日常の服の形のまま、大きな柄を一種類。丈は揃える。",
 ];
+
+const STOCK_ACCESSORIES = [
+  "細いリボンの髪留め",
+  "小さなヘアピン",
+  "布のカチューシャ",
+  "丸い耳飾り",
+  "短いフープ",
+  "紐の短いネックレス",
+  "布のチョーカー",
+  "小さなブローチ",
+  "細いバングル",
+  "革の腕輪",
+  "布のシュシュ",
+  "ヘアクリップ",
+  "一本のかんざし",
+  "パールを一粒",
+  "布のリストバンド",
+  "帽子のピン",
+  "細いアンクレット",
+  "リボンタイ",
+  "ボタン型のカフス",
+  "小さな櫛",
+];
+
+function namedAccessory(cards: CardIn[]) {
+  return cards.filter(
+    (card) =>
+      card.cat === "小物・装備" ||
+      /ピアス|リボン|カチューシャ|ヘアピン|チョーカー|ネックレス|ブローチ|バングル|ブレスレット|イヤリング|シュシュ|ヘアバンド|ヘアクリップ|ティアラ|王冠|簪|かんざし|手袋|帽子|ベレー|鈴|真珠|アンクレット|眼鏡|伊達|扇子|ミサンガ|腕輪|ヘアゴム/.test(
+        card.name,
+      ),
+  );
+}
+
+function namedGear(cards: CardIn[]) {
+  return cards.filter((card) => card.cat === "武器" || card.cat === "メカ" || /装置|鎧/.test(card.name));
+}
 
 function extraRequest(
   kind: ExtraKind,
@@ -1208,6 +1245,9 @@ function extraRequest(
   previous: string,
   redo: "" | "same" | "shift",
 ) {
+  const accessories = namedAccessory(cards);
+  const gear = namedGear(cards);
+  const stock = accessories.length || redo === "same" ? "" : roll(STOCK_ACCESSORIES);
   const task =
     kind === "coord"
       ? [
@@ -1215,27 +1255,51 @@ function extraRequest(
           "色、生地、柄、丈、重なり。毎回同じ無地の私服に戻すな。",
           "属性が衣装を指名しているなら、その衣装は替えず、色と生地と柄と着こなしだけを振れ。",
           "指名が無いなら、指定された振れ幅で作れ。鎧、制服、舞台衣装は、属性が求めていない限り使うな。",
+          "左右の非対称は、属性か状況が求めていない限り書くな。",
           redo === "same" ? "" : roll(COORD_REACH),
         ]
       : kind === "accessory"
         ? [
-            "この人のオリジナルのアクセサリーを1文で書け。",
-            "何で、どこにつけるか。身につけるか、そばに置くか。",
+            "アクセサリーを1文で書け。",
+            "書くのは品の形、材質、色、どこにつけるかだけ。",
+            "その人の属性、服、顔、関係、心情は書くな。属性名は並べるな。",
+            accessories.length
+              ? `指名された品だけを扱え。別の定番は足すな: ${accessories.map((card) => card.name).join("、")}`
+              : redo === "same"
+                ? "属性はアクセサリーを指名していない。前回の品の種類は保て。色と材質だけ替えろ。"
+                : `属性はアクセサリーを指名していない。定番を一つだけ付ける。今回の種類は「${stock}」。色と材質は振れ。`,
             "薔薇、鎖、十字架、金の縁、硝子の小瓶は、属性が求めていない限り使うな。",
-            "主役はアクセサリーにしない。この人の記号にする。",
+            "主役はアクセサリーにしない。",
           ]
         : [
-            "この人のオリジナルの装備か装置を1文で書け。",
-            "形、素材、大きさ。巨大でもよいが、もう一人のキャラや乗り物の主役にはしない。",
-            "身につける、手にする、そばに置く、のどれか。",
-            "武器の属性があるなら、それと矛盾させない。無いなら武器にしない。",
+            "装備か装置を1文で書け。",
+            "書くのは形、素材、大きさ、持ち方だけ。巨大でもよい。",
+            "その人の属性、服、顔、関係、心情は書くな。属性名は並べるな。",
+            gear.length
+              ? `次と矛盾させない。本文でその名を解説するな: ${gear.map((card) => card.name).join("、")}`
+              : "武器の属性は無い。武器にはしない。",
+            "もう一人のキャラや乗り物の主役にはしない。",
           ];
   const steer =
-    redo === "same"
-      ? "前回と同じ方向を保て。種類は残し、組み合わせだけを替えろ。文は写すな。"
-      : redo === "shift"
-        ? "前回とは別の方向にしろ。色、柄、物を替えろ。前回の名詞は使うな。"
-        : "";
+    kind === "accessory"
+      ? redo === "same"
+        ? "前回と同じ品の種類を保て。色と材質だけ替えろ。文は写すな。"
+        : redo === "shift"
+          ? accessories.length
+            ? "指名された品は残し、色、材質、つけ方を替えろ。前回の文は写すな。"
+            : "前回とは別の定番にしろ。前回の品名は使うな。"
+          : ""
+      : kind === "gear"
+        ? redo === "same"
+          ? "前回と同じ装備の種類を保て。形の細部だけ替えろ。その人の説明は足すな。"
+          : redo === "shift"
+            ? "前回とは別の形にしろ。前回の名詞は使うな。その人の説明は足すな。"
+            : ""
+        : redo === "same"
+          ? "前回と同じ方向を保て。種類は残し、組み合わせだけを替えろ。文は写すな。"
+          : redo === "shift"
+            ? "前回とは別の方向にしろ。色、柄、物を替えろ。前回の名詞は使うな。"
+            : "";
   return [
     ...task,
     READING_RULE,
@@ -1244,10 +1308,10 @@ function extraRequest(
     "本文だけを返す。",
     steer,
     previous ? `前回: ${previous}` : "",
-    writerLine(cards, "picture"),
-    cardLines(cards),
-    `フレーバー。繰り返すな: ${brief}`,
-    scene ? `状況。繰り返すな: ${scene}` : "",
+    kind === "coord" ? writerLine(cards, "picture") : "",
+    kind === "coord" ? cardLines(cards) : "",
+    kind === "coord" ? `フレーバー。繰り返すな: ${brief}` : "",
+    kind === "coord" && scene ? `状況。繰り返すな: ${scene}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -1283,6 +1347,13 @@ export async function runExtra(
   if (!text) {
     if (data.slot === "coord") {
       return { ok: true as const, text: roll(COORD_FALLBACK), choice: "指定が作れなかったので、こちらで一着にしました。" };
+    }
+    if (data.slot === "accessory") {
+      const named = namedAccessory(data.cards);
+      const text = named.length
+        ? `${named.map((card) => card.name).join("と")}を一つ。材質だけを替えた。`
+        : `${roll(STOCK_ACCESSORIES)}を一つ。色は一色。`;
+      return { ok: true as const, text, choice: "指定が作れなかったので、定番を一つ付けました。" };
     }
     return { ok: true as const, text: EXTRA_FALLBACK[data.slot], choice: "指定が作れなかったので、控えめな形にしました。" };
   }
@@ -1707,13 +1778,14 @@ function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string
   const notes = faceNotes(cards);
   const steer =
     redo === "same"
-      ? "前回と同じ顔立ちの方向を保て。眉や目の種類は残し、大きさ、高さ、左右のずれだけを替えろ。文は写すな。"
+      ? "前回と同じ顔立ちの方向を保て。眉や目の種類は残し、大きさか高さだけを替えろ。左右のずれは、前回に無ければ足すな。"
       : redo === "shift"
         ? "前回とは別の顔立ちにしろ。眉、目、鼻、口、輪郭を替えろ。前回の形容は使うな。"
         : "";
   return [
     "この人の顔を、絵へ渡す英文の一文で組み立てろ。",
-    "眉の高さ、目の大きさ、鼻、口、輪郭、左右のずれを一つ、肌の仕上げ、をその一文に入れろ。",
+    "眉の高さ、目の大きさ、鼻、口、輪郭、肌の仕上げ、をその一文に入れろ。",
+    "左右のずれは、属性や状況が非対称を求めていない限り書くな。揃った顔でよい。",
     faceRole(cards),
     named ? `指名された目、表情、メイクは残し、その周りの部品を替えろ: ${named}` : "目の形を、毎回同じアニメ目に戻すな。",
     notes ? `顔の指名は次の意味で描け。別の読みや別の眉にするな: ${notes}` : "",
@@ -1872,7 +1944,7 @@ function costumeVariant(cards: CardIn[]) {
       hit: /女騎士|聖騎士|暗黒騎士|重騎士|魔法騎士|修道騎士|騎士|鎧/.test(names),
       lines: [
         "The named armor, plain and functional, not ceremonial.",
-        "The named armor as a game design: one asymmetric plate. Keep the named alignment and weight.",
+        "The named armor as a game design: one extra strap or panel. Keep the named alignment and weight.",
         "The named armor, field-repaired, with cloth visible under one plate.",
         "The named armor, ceremonial for that alignment only. Do not swap holy, dark, and heavy.",
       ],
