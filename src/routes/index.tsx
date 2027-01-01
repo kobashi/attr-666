@@ -1011,6 +1011,7 @@ function Portrait() {
   const [pose, setPose] = useState<string | null>(null);
   const [poseSkipped, setPoseSkipped] = useState(false);
   const [face, setFace] = useState("");
+  const [faceOn, setFaceOn] = useState(true);
   const [coordOn, setCoordOn] = useState(false);
   const [accessoryOn, setAccessoryOn] = useState(false);
   const [gearOn, setGearOn] = useState(false);
@@ -1507,7 +1508,8 @@ function Portrait() {
         brief,
         scene,
         pose: poseSkipped ? "" : (pose ?? ""),
-        face,
+        face: faceOn ? face : "",
+        faceStep: faceOn,
         coord: coordOn ? (coord ?? "") : "",
         accessory: accessoryOn ? (accessory ?? "") : "",
         gear: gearOn ? (gear ?? "") : "",
@@ -1529,6 +1531,7 @@ function Portrait() {
         setUrl(res.url ?? null);
         setPrompt(res.prompt ?? null);
         if (res.face) setFace(res.face);
+        else setFace("");
         setDrawn(source);
         setDrawnBrief(brief);
         setCaption(postText(source.cards.map((c) => c.name), brief));
@@ -1758,6 +1761,26 @@ function Portrait() {
         ) : null}
         {readyToDraw ? (
           <>
+            <div className="styleField">
+              <span>顔</span>
+              <div className="stylePresets" role="group" aria-label="顔の組み立て">
+                <button type="button" className="ghost" aria-pressed={faceOn} disabled={busy} onClick={() => setFaceOn(true)}>
+                  組み立てる
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  aria-pressed={!faceOn}
+                  disabled={busy}
+                  onClick={() => {
+                    setFaceOn(false);
+                    setFace("");
+                  }}
+                >
+                  省く
+                </button>
+              </div>
+            </div>
             <div className="styleField">
               <span>足すもの</span>
               <div className="stylePresets" role="group" aria-label="絵に足すもの">

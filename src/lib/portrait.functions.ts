@@ -2318,7 +2318,7 @@ async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[], sw
 
 export const drawPortrait = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { cards?: CardIn[]; mode?: string; negative?: string; style?: string; detail?: string; shift?: boolean; redraw?: string; previousUrl?: string; clientId?: string; brief?: string; scene?: string; pose?: string; face?: string; coord?: string; accessory?: string; gear?: string; referenceUrl?: string }) => {
+  .validator((input: { cards?: CardIn[]; mode?: string; negative?: string; style?: string; detail?: string; shift?: boolean; redraw?: string; previousUrl?: string; clientId?: string; brief?: string; scene?: string; pose?: string; face?: string; faceStep?: boolean; coord?: string; accessory?: string; gear?: string; referenceUrl?: string }) => {
     const mode = MODES.includes(input?.mode as Mode) ? (input.mode as Mode) : null;
     const cards = sixCards(input);
     if (!mode) throw new Error("手札が揃っていません");
@@ -2332,11 +2332,12 @@ export const drawPortrait = createServerFn({ method: "POST" })
     const scene = clean(String(input?.scene ?? ""), 700);
     const pose = clean(String(input?.pose ?? ""), 300);
     const face = clean(String(input?.face ?? ""), 320);
+    const faceStep = input?.faceStep !== false;
     const coord = clean(String(input?.coord ?? ""), 320);
     const accessory = clean(String(input?.accessory ?? ""), 320);
     const gear = clean(String(input?.gear ?? ""), 320);
     const referenceUrl = clean(String(input?.referenceUrl ?? ""), 800);
-    return { cards, mode, negative, style, detail, redraw, previousUrl, clientId, brief, scene, pose, face, coord, accessory, gear, referenceUrl };
+    return { cards, mode, negative, style, detail, redraw, previousUrl, clientId, brief, scene, pose, face, faceStep, coord, accessory, gear, referenceUrl };
   })
   .handler(async ({ data, context }) => runDraw(context.userId, data));
 
@@ -2355,6 +2356,7 @@ export async function runDraw(
     scene: string;
     pose: string;
     face: string;
+    faceStep: boolean;
     coord: string;
     accessory: string;
     gear: string;
@@ -2429,8 +2431,10 @@ export async function runDraw(
       }
       if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
       const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";
-      const keepFace = (data.redraw === "same" || data.redraw === "motifs") && data.face ? data.face : "";
-      const face = keepFace || (await buildFace(apiKey, data.cards, brief, scene, data.redraw === "shift" ? data.face : "", note));
+      const keepFace = data.faceStep && (data.redraw === "same" || data.redraw === "motifs") && data.face ? data.face : "";
+      const face = !data.faceStep
+        ? ""
+        : keepFace || (await buildFace(apiKey, data.cards, brief, scene, data.redraw === "shift" ? data.face : "", note));
       const referenceUrl = data.redraw === "same" || !allowedImageHost(data.referenceUrl) ? "" : data.referenceUrl;
       negative = unbanAsked(data.cards, negative);
       prompt = promptFor(
@@ -2564,6 +2568,7 @@ export function parseJob(kind: unknown, input: {
   scene?: string;
   pose?: string;
   face?: string;
+  faceStep?: boolean;
   mode?: string;
   negative?: string;
   style?: string;
@@ -2661,6 +2666,7 @@ export function parseJob(kind: unknown, input: {
         scene: clean(String(input?.scene ?? ""), 700),
         pose: clean(String(input?.pose ?? ""), 300),
         face: clean(String(input?.face ?? ""), 320),
+        faceStep: input?.faceStep !== false,
         coord: clean(String(input?.coord ?? ""), 320),
         accessory: clean(String(input?.accessory ?? ""), 320),
         gear: clean(String(input?.gear ?? ""), 320),
