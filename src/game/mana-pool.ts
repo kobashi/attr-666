@@ -126,24 +126,32 @@ uniform sampler2D uSrc;
 uniform float uDt;
 uniform float uDiss;
 uniform float uSharp;
-uniform float uBlur;
-uniform vec2 uTexel;
 void main() {
   vec2 trace = texture2D(uVel, vUv).xy;
   vec2 coord = clamp(vUv - uDt * trace, 0.0, 1.0);
-  vec4 sample = texture2D(uSrc, coord);
-  vec4 around = (
-    texture2D(uSrc, coord + vec2(uTexel.x, 0.0)) +
-    texture2D(uSrc, coord - vec2(uTexel.x, 0.0)) +
-    texture2D(uSrc, coord + vec2(0.0, uTexel.y)) +
-    texture2D(uSrc, coord - vec2(0.0, uTexel.y))
-  ) * 0.25;
-  sample = mix(sample, around, uBlur);
+  vec4 taken = texture2D(uSrc, coord);
   if (uSharp > 0.5) {
-    gl_FragColor = vec4(sample.r, 0.0, 0.0, 1.0);
+    gl_FragColor = vec4(taken.r, 0.0, 0.0, 1.0);
   } else {
-    gl_FragColor = vec4(sample.xy * uDiss, 0.0, 1.0);
+    gl_FragColor = vec4(taken.xy * uDiss, 0.0, 1.0);
   }
+}
+`;
+
+const BLUR = `
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+uniform float uAmt;
+void main() {
+  vec4 c = texture2D(uTex, vUv);
+  vec4 a = texture2D(uTex, vUv + vec2(uTexel.x, 0.0));
+  vec4 b = texture2D(uTex, vUv - vec2(uTexel.x, 0.0));
+  vec4 d = texture2D(uTex, vUv + vec2(0.0, uTexel.y));
+  vec4 e = texture2D(uTex, vUv - vec2(0.0, uTexel.y));
+  vec4 around = (a + b + d + e) * 0.25;
+  gl_FragColor = mix(c, around, uAmt);
 }
 `;
 
@@ -159,21 +167,13 @@ void main() {
   vec2 p = vUv - 0.5;
   float radius = length(p);
   vec2 vel = texture2D(uVel, vUv).xy;
-  float texel = 1.0 / 256.0;
-  float dye = (
-    texture2D(uDye, vUv).r +
-    texture2D(uDye, vUv + vec2(texel, 0.0)).r +
-    texture2D(uDye, vUv - vec2(texel, 0.0)).r +
-    texture2D(uDye, vUv + vec2(0.0, texel)).r +
-    texture2D(uDye, vUv - vec2(0.0, texel)).r
-  ) * 0.2;
-  float side = smoothstep(0.4, 0.6, dye);
-  vec3 dye = mix(vec3(1.0, 0.78, 0.28), vec3(0.5, 0.18, 0.96), side);
+  float side = smoothstep(0.4, 0.6, texture2D(uDye, vUv).r);
+  vec3 ink = mix(vec3(1.0, 0.78, 0.28), vec3(0.5, 0.18, 0.96), side);
   float surface = clamp(uLevel + vel.y * 0.018 + sin(vUv.x * 9.0 + uTime * 0.7) * 0.006, 0.0, 1.06);
   float depth = surface - vUv.y;
   float liquid = smoothstep(0.01, -0.006, -depth);
   float thick = clamp(depth / max(surface, 0.2), 0.0, 1.0);
-  vec3 liquor = dye * mix(0.45, 1.05, thick);
+  vec3 liquor = ink * mix(0.45, 1.05, thick);
   vec2 light = vec2(0.34, min(surface + 0.02, 0.9));
   liquor += vec3(1.0, 0.96, 0.88) * exp(-dot(vUv - light, vUv - light) * 24.0) * liquid * 0.7;
   float lip = smoothstep(0.026, 0.0, abs(vUv.y - surface));
@@ -439,6 +439,7 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
   if (!support) {
     const stop = mountPainted(gl, canvas, vert, options);
     if (!stop) return null;
+    canvas.dataset.mana = "paint";
     return () => {
       stop();
       gl.deleteShader(vert);
@@ -463,6 +464,7 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
   ];
   if (made.some((item) => !item)) {
     const stop = mountPainted(gl, canvas, vert, options);
+    canvas.dataset.mana = "paint";
     return stop
       ? () => {
           stop();
@@ -470,6 +472,7 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
         }
       : null;
   }
+  canvas.dataset.mana = "solve";
   const [splat, curl, vorticity, divergence, pressure, gradient, advect, draw] = made as NonNullable<(typeof made)[number]>[];
 
   const velSize = 160;
@@ -544,8 +547,10 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
   const advDt = gl.getUniformLocation(advect.linked, "uDt");
   const advDiss = gl.getUniformLocation(advect.linked, "uDiss");
   const advSharp = gl.getUniformLocation(advect.linked, "uSharp");
-  const advBlur = gl.getUniformLocation(advect.linked, "uBlur");
-  const advTexel = gl.getUniformLocation(advect.linked, "uTexel");
+  const blurPass = program(gl, vert, BLUR);
+  const blurTex = blurPass ? gl.getUniformLocation(blurPass.linked, "uTex") : null;
+  const blurTexel = blurPass ? gl.getUniformLocation(blurPass.linked, "uTexel") : null;
+  const blurAmt = blurPass ? gl.getUniformLocation(blurPass.linked, "uAmt") : null;
   const drawDye = gl.getUniformLocation(draw.linked, "uDye");
   const drawVel = gl.getUniformLocation(draw.linked, "uVel");
   const drawLevel = gl.getUniformLocation(draw.linked, "uLevel");
@@ -661,10 +666,16 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     gl.uniform1f(advDt, 0.016);
     gl.uniform1f(advDiss, 0.98);
     gl.uniform1f(advSharp, 0);
-    gl.uniform1f(advBlur, 0.55);
-    gl.uniform2f(advTexel, velTexel[0], velTexel[1]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     velRead = 1 - velRead;
+    if (blurPass) {
+      drawTo(blurPass.linked, vel[1 - velRead].frame, velSize);
+      bind(0, vel[velRead].tex, blurTex);
+      gl.uniform2f(blurTexel, velTexel[0], velTexel[1]);
+      gl.uniform1f(blurAmt, 0.45);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      velRead = 1 - velRead;
+    }
 
     drawTo(advect.linked, dye[1 - dyeRead].frame, dyeSize);
     bind(0, vel[velRead].tex, advVel);
@@ -672,8 +683,6 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     gl.uniform1f(advDt, 0.016);
     gl.uniform1f(advDiss, 1);
     gl.uniform1f(advSharp, 1);
-    gl.uniform1f(advBlur, 0.12);
-    gl.uniform2f(advTexel, 1 / dyeSize, 1 / dyeSize);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     dyeRead = 1 - dyeRead;
 
@@ -703,6 +712,10 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
       if (!item) continue;
       gl.deleteProgram(item.linked);
       gl.deleteShader(item.frag);
+    }
+    if (blurPass) {
+      gl.deleteProgram(blurPass.linked);
+      gl.deleteShader(blurPass.frag);
     }
     gl.deleteBuffer(quad);
     for (const item of [...vel, ...dye, curlTex, divTex, ...press]) {
