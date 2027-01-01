@@ -1948,7 +1948,7 @@ function grooveBuffer(ctx, image){
     d[p] *= gain;
     right[p] = d[p];
   }
-  return { buffer: buf, bar: bar };
+  return { buffer: buf, bar: bar, dur: buf.duration };
 }
 function playCharge(image){
   stopChargeNodes();
@@ -1968,10 +1968,35 @@ function playCharge(image){
     var rate = 1;
     var motor = 1;
     var angle = 0;
+    var pos = 0;
     var scratching = false;
+    var tracking = false;
+    var held = false;
+    var shortLoop = false;
+    var holdTimer = 0;
     var lastNow = performance.now();
     var nodes = { osc: null, src: src, amp: master, ctx: ctx, extra: [], raf: 0, unbind: null };
     chargeNodes = nodes;
+    function loopLen(){
+      return shortLoop ? groove.dur / 4 : groove.dur;
+    }
+    function engage(offset){
+      var prev = src;
+      var len = loopLen();
+      var at = Math.max(0, Math.min(offset, Math.max(0, len - 0.02)));
+      var next = ctx.createBufferSource();
+      next.buffer = groove.buffer;
+      next.loop = true;
+      next.loopStart = 0;
+      next.loopEnd = len;
+      next.playbackRate.value = 1;
+      next.connect(master);
+      try { next.start(ctx.currentTime, at); } catch (err) { return; }
+      src = next;
+      nodes.src = next;
+      pos = at;
+      try { prev.stop(); } catch (err) {}
+    }
     function spin(){
       if (!chargeWanted || chargeNodes !== nodes) return;
       var now = performance.now();
@@ -1981,11 +2006,14 @@ function playCharge(image){
         var follow = motor === 0 ? 8 : 2.2;
         rate += (motor - rate) * (1 - Math.exp(-dt * follow));
       }
-      var shaped = Math.max(-3.2, Math.min(3.2, rate));
+      var shaped = Math.max(0, Math.min(3.2, rate));
       if (!scratching) angle += shaped * (Math.PI * 2) / groove.bar * dt;
+      var len = loopLen();
+      pos += shaped * dt;
+      pos = ((pos % len) + len) % len;
       var audible = Math.abs(shaped) < 0.04 ? 0 : 0.5;
       try {
-        src.playbackRate.setValueAtTime(Math.abs(shaped) < 0.02 ? (shaped < 0 ? -0.02 : 0.02) : shaped, ctx.currentTime);
+        src.playbackRate.setValueAtTime(Math.max(0.02, shaped), ctx.currentTime);
         master.gain.setTargetAtTime(audible, ctx.currentTime, 0.03);
       } catch (err) {}
       var deg = angle * 180 / Math.PI;
@@ -2018,37 +2046,65 @@ function playCharge(image){
       }
       function down(e){
         if (e.target && e.target.closest && e.target.closest(".manaWell")) return;
-        scratching = true;
+        tracking = true;
+        scratching = false;
+        held = false;
         lastA = point(e);
         lastT = performance.now();
         moved = 0;
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(function(){
+          if (!tracking || moved >= 0.18) return;
+          held = true;
+          scratching = false;
+          motor = 0;
+        }, 460);
         try { seal.setPointerCapture(e.pointerId); } catch (err) {}
       }
       function move(e){
-        if (!scratching) return;
+        if (!tracking) return;
         var a = point(e);
         var now = performance.now();
         var dt = Math.max(0.016, (now - lastT) / 1000);
         var d = wrap(a - lastA);
         moved += Math.abs(d);
-        rate = d / dt / (Math.PI * 2) * groove.bar;
-        angle += d;
+        if (moved >= 0.18){
+          scratching = true;
+          clearTimeout(holdTimer);
+          var next = d / dt / (Math.PI * 2) * groove.bar;
+          rate = next > 0 ? next : 0;
+          if (d > 0) angle += d;
+        }
         lastA = a;
         lastT = now;
       }
       function up(){
-        if (!scratching) return;
+        if (!tracking) return;
+        tracking = false;
         scratching = false;
-        if (moved < 0.18) motor = motor === 0 ? 1 : 0;
-        else if (Math.abs(rate) < 0.25) motor = 0;
-        else motor = rate > 0 ? 1 : -1;
+        clearTimeout(holdTimer);
+        if (held){
+          motor = 0;
+          return;
+        }
+        if (moved < 0.18){
+          shortLoop = !shortLoop;
+          seal.classList.toggle("short", shortLoop);
+          if (motor === 0) motor = 1;
+          pos = pos % loopLen();
+          engage(pos);
+          return;
+        }
+        motor = 1;
       }
       seal.addEventListener("pointerdown", down);
       seal.addEventListener("pointermove", move);
       seal.addEventListener("pointerup", up);
       seal.addEventListener("pointercancel", up);
       nodes.unbind = function(){
+        clearTimeout(holdTimer);
         seal.classList.remove("decking");
+        seal.classList.remove("short");
         seal.querySelectorAll(".platter, .sealRing, .sparks").forEach(function(el){
           el.style.transform = "";
         });
