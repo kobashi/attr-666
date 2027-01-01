@@ -138,6 +138,91 @@ void main(){
   o = vec4(col, smoothstep(.5,.5-2.*px,R));
 }`;
 
+// 形を3数に潰す。上下の分かれ、左右の偏り、境界の折れ。
+const PROBE = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uTex; uniform float uLevel;
+void main(){
+  float vy = 0., vx = 0., edge = 0., w = 0.;
+  const int N = 10;
+  for(int y = 0; y < N; y++){
+    for(int x = 0; x < N; x++){
+      vec2 p = (vec2(x, y) + 0.5) / float(N);
+      if(p.y > uLevel) continue;
+      float c = texture(uTex, p).r;
+      float dx = texture(uTex, p + vec2(.02, 0.)).r - texture(uTex, p - vec2(.02, 0.)).r;
+      float dy = texture(uTex, p + vec2(0., .02)).r - texture(uTex, p - vec2(0., .02)).r;
+      float m = c - .5;
+      vy += m * (p.y / max(uLevel, .2) - .5);
+      vx += m * (p.x - .5);
+      edge += length(vec2(dx, dy));
+      w += 1.;
+    }
+  }
+  float n = max(w, 1.);
+  o = vec4(clamp(vy / n * 4. + .5, 0., 1.), clamp(vx / n * 4. + .5, 0., 1.), clamp(edge / n * 2.2, 0., 1.), 1.);
+}`;
+
+type Voice = {
+  ctx: AudioContext;
+  a: OscillatorNode;
+  b: OscillatorNode;
+  partial: GainNode;
+  filt: BiquadFilterNode;
+  amp: GainNode;
+  pan: StereoPannerNode;
+};
+
+function openVoice(): Voice | null {
+  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return null;
+  try {
+    const ctx = new Ctx();
+    const a = ctx.createOscillator();
+    const b = ctx.createOscillator();
+    const partial = ctx.createGain();
+    const filt = ctx.createBiquadFilter();
+    const amp = ctx.createGain();
+    const pan = ctx.createStereoPanner();
+    a.type = "sine";
+    b.type = "sine";
+    a.frequency.value = 196;
+    b.frequency.value = 294;
+    partial.gain.value = 0.08;
+    filt.type = "lowpass";
+    filt.frequency.value = 420;
+    filt.Q.value = 0.7;
+    amp.gain.value = 0.0001;
+    a.connect(filt);
+    b.connect(partial);
+    partial.connect(filt);
+    filt.connect(amp);
+    amp.connect(pan);
+    pan.connect(ctx.destination);
+    a.start();
+    b.start();
+    return { ctx, a, b, partial, filt, amp, pan };
+  } catch {
+    return null;
+  }
+}
+
+function closeVoice(voice: Voice | null) {
+  if (!voice) return;
+  const t = voice.ctx.currentTime;
+  try {
+    voice.amp.gain.cancelScheduledValues(t);
+    voice.amp.gain.setValueAtTime(Math.max(0.0001, voice.amp.gain.value), t);
+    voice.amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    voice.a.stop(t + 0.14);
+    voice.b.stop(t + 0.14);
+  } catch {
+    /* すでに止まっている */
+  }
+  voice.ctx.close().catch(() => {});
+}
+
 function openGl(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", {
     alpha: true,
@@ -196,7 +281,8 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
   const buoy = build(gl, BUOY),
     advect = build(gl, ADVECT),
     sharpen = build(gl, SHARPEN),
-    draw = build(gl, DRAW);
+    draw = build(gl, DRAW),
+    probe = build(gl, PROBE);
   if (!buoy || !advect || !sharpen || !draw) {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
     return null;
@@ -251,6 +337,17 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     gl.clear(gl.COLOR_BUFFER_BIT);
     return { t, f };
   });
+  const ear = probe
+    ? (() => {
+        const t = gl.createTexture()!;
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
+        const f = gl.createFramebuffer()!;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        return { t, f, pix: new Uint8Array(4) };
+      })()
+    : null;
   let read = 0,
     psiRead = 0;
 
@@ -267,6 +364,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
   const down = (e: PointerEvent) => {
     if (e.cancelable) e.preventDefault();
     fingers.set(e.pointerId, { ...at(e), path: [], vx: 0, vy: 0, since: 0 });
+    wakeSound();
     try {
       surface.setPointerCapture(e.pointerId);
     } catch {
@@ -329,6 +427,93 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     frame = 0,
     wave = 0,
     tilt = 0;
+  let voice: Voice | null = null;
+  let split = 0.5,
+    shear = 0.5,
+    edge = 0.15,
+    env = 0,
+    stage: "idle" | "attack" | "decay" | "sustain" | "release" = "idle",
+    peak = 0,
+    sampleTick = 0;
+
+  function wakeSound() {
+    if (!voice) voice = openVoice();
+    if (voice && voice.ctx.state !== "running") voice.ctx.resume().catch(() => {});
+  }
+
+  function sampleShape(level: number) {
+    if (!probe || !ear) return false;
+    gl!.useProgram(probe.prog);
+    gl!.bindFramebuffer(gl!.FRAMEBUFFER, ear.f);
+    gl!.viewport(0, 0, 1, 1);
+    gl!.activeTexture(gl!.TEXTURE0);
+    gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
+    gl!.uniform1i(probe.loc("uTex"), 0);
+    gl!.uniform1f(probe.loc("uLevel"), level);
+    gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
+    gl!.readPixels(0, 0, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, ear.pix);
+    return true;
+  }
+
+  function hear(speed: number, level: number, dt: number, surfaceWave: number, surfaceTilt: number) {
+    const touching = fingers.size > 0;
+    const moving = touching && speed > 0.08;
+    const energy = Math.min(1, Math.max(0, speed - 0.08) * 1.5);
+    if (moving && (stage === "idle" || stage === "release")) {
+      stage = "attack";
+      peak = Math.min(1, 0.4 + energy * 0.6);
+    } else if (!touching && env > 0.004 && stage !== "idle") stage = "release";
+    else if (touching && !moving && (stage === "sustain" || stage === "decay" || stage === "attack")) stage = "release";
+
+    if (stage === "attack") {
+      env += (peak - env) * (1 - Math.exp(-dt / 0.03));
+      if (env > peak * 0.9) stage = "decay";
+    } else if (stage === "decay") {
+      const sus = peak * 0.55;
+      env += (sus - env) * (1 - Math.exp(-dt / 0.11));
+      if (Math.abs(env - sus) < 0.04) stage = "sustain";
+    } else if (stage === "sustain") {
+      const sus = Math.min(1, 0.28 + energy * 0.72) * 0.58;
+      env += (sus - env) * (1 - Math.exp(-dt / 0.07));
+    } else if (stage === "release") {
+      env += (0 - env) * (1 - Math.exp(-dt / 0.28));
+      if (env < 0.004) {
+        env = 0;
+        stage = "idle";
+      }
+    }
+    if (!voice || (stage === "idle" && env <= 0)) return;
+    sampleTick += 1;
+    if (touching && sampleTick % 2 === 0) {
+      let got = false;
+      try {
+        got = sampleShape(level);
+      } catch {
+        got = false;
+      }
+      if (got && ear && ear.pix[3] > 0) {
+        split += (ear.pix[0] / 255 - split) * 0.45;
+        shear += (ear.pix[1] / 255 - shear) * 0.45;
+        edge += (ear.pix[2] / 255 - edge) * 0.45;
+      } else {
+        split += (level - split) * 0.3;
+        shear += (0.5 + surfaceTilt / 0.06 - shear) * 0.3;
+        edge += (Math.min(1, surfaceWave / 0.012) - edge) * 0.3;
+      }
+    }
+    const now = voice.ctx.currentTime;
+    const freq = 146.83 * 2 ** ((split - 0.5) * 2.2);
+    const ratio = 1.5 + shear * 1.35;
+    const open = stage === "release" ? edge * 0.35 : edge;
+    const partialGain = 0.04 + open * 0.58;
+    const cutoff = 240 + open * env * 3000;
+    voice.a.frequency.setTargetAtTime(freq, now, 0.06);
+    voice.b.frequency.setTargetAtTime(freq * ratio, now, 0.06);
+    voice.partial.gain.setTargetAtTime(partialGain, now, 0.05);
+    voice.filt.frequency.setTargetAtTime(Math.max(160, cutoff), now, 0.04);
+    voice.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, (shear - 0.5) * 1.6)), now, 0.05);
+    voice.amp.gain.setTargetAtTime(Math.max(0.0001, env * env * 0.085), now, stage === "attack" ? 0.02 : 0.06);
+  }
 
   function tick(now: number) {
     frame = requestAnimationFrame(tick);
@@ -423,6 +608,9 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     const calm = Math.exp(-dt * 1.4);
     wave = Math.min(0.018, wave * calm + Math.min(0.012, push * 0.45));
     tilt = Math.max(-0.03, Math.min(0.03, tilt * Math.exp(-dt * 0.9) + Math.max(-0.02, Math.min(0.02, lean))));
+    let speed = 0;
+    for (const f of fingers.values()) speed = Math.max(speed, Math.hypot(f.vx, f.vy));
+    hear(speed, shown, dt, wave, tilt);
     const fade = Math.exp(-dt / STIR.coastTime);
     for (const e of eddies) {
       e.vx *= fade;
@@ -456,6 +644,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
 
   return () => {
     cancelAnimationFrame(frame);
+    closeVoice(voice);
     surface.removeEventListener("pointerdown", down);
     surface.removeEventListener("pointermove", move);
     surface.removeEventListener("pointerup", up);
@@ -463,11 +652,15 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", up);
-    for (const p of [buoy, advect, sharpen, draw]) gl.deleteProgram(p.prog);
+    for (const p of [buoy, advect, sharpen, draw, probe]) if (p) gl.deleteProgram(p.prog);
     for (const t of [...tex, ...psi]) {
       gl.deleteTexture(t.t);
       gl.deleteFramebuffer(t.f);
     }
     gl.deleteBuffer(quad);
+    if (ear) {
+      gl.deleteTexture(ear.t);
+      gl.deleteFramebuffer(ear.f);
+    }
   };
 }
