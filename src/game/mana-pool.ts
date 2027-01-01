@@ -55,7 +55,8 @@ void main() {
   float T = texture2D(uCurl, vUv + vec2(0.0, uTexel.y)).x;
   vec2 force = vec2(abs(T) - abs(B), abs(R) - abs(L));
   float curl = texture2D(uCurl, vUv).x;
-  vec2 vel = texture2D(uTex, vUv).xy + force * (uConf / (length(force) + 0.0001)) * curl;
+  float gate = smoothstep(0.25, 0.7, abs(curl));
+  vec2 vel = texture2D(uTex, vUv).xy + force * (uConf / (length(force) + 0.0001)) * curl * gate;
   gl_FragColor = vec4(vel, 0.0, 1.0);
 }
 `;
@@ -134,10 +135,7 @@ void main() {
   coord = clamp(coord, 0.0, 1.0);
   vec4 taken = texture2D(uSrc, coord);
   if (uSharp > 0.5) {
-    float s = taken.r;
-    if (s > 0.72) s = min(1.0, s + 0.2);
-    else if (s < 0.28) s = max(0.0, s - 0.2);
-    gl_FragColor = vec4(s, 0.0, 0.0, 1.0);
+    gl_FragColor = vec4(taken.r, 0.0, 0.0, 1.0);
   } else {
     gl_FragColor = vec4(taken.xy * uDiss, 0.0, 1.0);
   }
@@ -156,9 +154,15 @@ void main() {
   vec2 p = vUv - 0.5;
   float radius = length(p);
   vec2 vel = texture2D(uVel, vUv).xy;
-  float side = smoothstep(0.47, 0.53, texture2D(uDye, vUv).r);
+  vec2 px = vec2(1.0 / 256.0);
+  float dye = texture2D(uDye, vUv).r * 0.4;
+  dye += texture2D(uDye, vUv + vec2(px.x, 0.0)).r * 0.15;
+  dye += texture2D(uDye, vUv - vec2(px.x, 0.0)).r * 0.15;
+  dye += texture2D(uDye, vUv + vec2(0.0, px.y)).r * 0.15;
+  dye += texture2D(uDye, vUv - vec2(0.0, px.y)).r * 0.15;
+  float side = smoothstep(0.32, 0.68, dye);
   vec3 ink = mix(vec3(1.0, 0.78, 0.28), vec3(0.5, 0.18, 0.96), side);
-  float surface = clamp(uLevel + vel.y * 0.045 + sin(vUv.x * 8.0 + uTime * 0.8) * 0.01, 0.0, 1.06);
+  float surface = clamp(uLevel + vel.y * 0.02 + sin(vUv.x * 7.0 + uTime * 0.6) * 0.008, 0.0, 1.06);
   float depth = surface - vUv.y;
   float liquid = smoothstep(0.01, -0.006, -depth);
   float thick = clamp(depth / max(surface, 0.2), 0.0, 1.0);
@@ -616,7 +620,7 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     bind(0, vel[velRead].tex, vortTex);
     bind(1, curlTex.tex, vortCurl);
     gl.uniform2f(vortTexel, velTexel[0], velTexel[1]);
-    gl.uniform1f(vortConf, 6);
+    gl.uniform1f(vortConf, 3);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     velRead = 1 - velRead;
 
