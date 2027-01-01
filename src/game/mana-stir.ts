@@ -2,6 +2,7 @@
  * 混ざらない二色の液体を指でかき混ぜる。WebGL2。
  * 圧力は解かない。指の動きから「発散ゼロで、壁を越えない流れ」を式で直接作る。
  * 色は phase（0=金, 1=紫）一枚だけで持ち、毎フレーム境界を立て直す。
+ * 比重の差も色を直接いじらず、流れにする。金が沈むと、押しのけられた紫が脇から上がる。
  */
 type StirOptions = { isFull: () => boolean; levelOf: () => number };
 
@@ -10,10 +11,12 @@ export const STIR = {
   finger: 0.075, // 指の太さ（円の直径を1とする）
   coast: 0.45, // 指のあとに残る流れの強さ
   coastTime: 0.5, // 残る流れが弱まる秒数
-  gather: 0.03, // まとまりやすさ。0で筋が残り、0.1で早く玉に戻る
+  gather: 0.06, // まとまりやすさ。0で筋が残り、0.1で早く玉に戻る
+  weight: 0.2, // 比重の差。0で沈まず、大きいほど金が速く沈む
 };
 
 const MAX = 12;
+const LIFT = 64; // 比重の流れを解く格子
 
 const VERT = `#version 300 es
 in vec2 aPos; out vec2 vUv;
@@ -24,13 +27,40 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uTex; uniform float uLevel;
 float inside(vec2 p){ return min(0.5 - length(p-0.5), uLevel - p.y); }
+// 液の外の点を、いちばん近い液の中へ寄せる
+vec2 wetPoint(vec2 p){
+  vec2 c = p - 0.5; float R = length(c);
+  if(R > 0.49) p = 0.5 + c*0.49/R;
+  p.y = min(p.y, uLevel - 0.008);
+  return p;
+}
 `;
+
+// 比重の差が作る流れ関数を解く。-∇²psi = 比重差 × 色の横方向の変化。壁と液面で psi=0。
+// 横に並んだ金と紫だけが回り、金が下・紫が上に重なると自然に止まる。
+const BUOY =
+  HEAD +
+  `
+uniform sampler2D uPsi; uniform int uTurn;
+float color(vec2 p){ return textureLod(uTex, wetPoint(p), 3.).r; }
+float at(ivec2 q){ return texelFetch(uPsi, clamp(q, ivec2(0), ivec2(${LIFT - 1})), 0).r; }
+void main(){
+  ivec2 q = ivec2(gl_FragCoord.xy);
+  float old = at(q);
+  if(inside(vUv) <= 0.){ o = vec4(0.,0.,0.,1.); return; }
+  if(((q.x + q.y) & 1) != uTurn){ o = vec4(old,0.,0.,1.); return; }
+  const float h = 1./${LIFT}.;
+  float push = (color(vUv+vec2(h,0)) - color(vUv-vec2(h,0))) * 0.5 * h;
+  float next = 0.25*(at(q+ivec2(1,0)) + at(q-ivec2(1,0)) + at(q+ivec2(0,1)) + at(q-ivec2(0,1)) + push);
+  o = vec4(mix(old, next, 1.8), 0., 0., 1.);
+}`;
 
 // 流れ関数 psi の回転を速度にする。発散は常にゼロ。壁で psi=0 なので漏れない。
 const ADVECT =
   HEAD +
   `
 uniform vec4 uStroke[${MAX}]; uniform int uCount; uniform float uFinger; uniform float uStretch;
+uniform sampler2D uPsi; uniform float uLift;
 float psi(vec2 p){
   float s = 0.;
   for(int i=0;i<uCount;i++){
@@ -41,11 +71,16 @@ float psi(vec2 p){
 }
 vec2 flow(vec2 p){
   const float h = 0.002;
-  return vec2(psi(p+vec2(0,h))-psi(p-vec2(0,h)), psi(p-vec2(h,0))-psi(p+vec2(h,0)))/(2.*h);
+  vec2 finger = vec2(psi(p+vec2(0,h))-psi(p-vec2(0,h)), psi(p-vec2(h,0))-psi(p+vec2(h,0)))/(2.*h);
+  const float k = 1./${LIFT}.;
+  vec2 lift = vec2(texture(uPsi,p+vec2(0,k)).r-texture(uPsi,p-vec2(0,k)).r,
+                   texture(uPsi,p-vec2(k,0)).r-texture(uPsi,p+vec2(k,0)).r)/(2.*k);
+  return finger + uLift*lift;
 }
 void main(){
-  vec2 mid = vUv - 0.5*flow(vUv);
-  vec2 from = vUv - flow(mid);
+  vec2 here = wetPoint(vUv);
+  vec2 mid = here - 0.5*flow(here);
+  vec2 from = here - flow(mid);
   from.y *= uStretch;
   o = vec4(texture(uTex, from).r, 0., 0., 1.);
 }`;
@@ -54,8 +89,8 @@ void main(){
 const SHARPEN =
   HEAD +
   `
-uniform float uGather; uniform float uShare; uniform float uBuoy;
-const float E = 0.8;
+uniform float uGather; uniform float uShare;
+const float E = 1.2;
 float f(ivec2 q){ return texelFetch(uTex, clamp(q, ivec2(0), textureSize(uTex,0)-1), 0).r; }
 float flux(float a, float b, vec2 g, float along){
   float m = 0.5*(a+b);
@@ -71,13 +106,6 @@ void main(){
   v += uGather*(l+r+b+t-4.*c - c*(1.-c)*(1.-2.*c)/(E*E));
   vec4 mean = textureLod(uTex, vec2(.5), 20.);
   if(mean.b > 0.01) v += clamp(4.*(uShare - mean.g/mean.b), -.05, .05)*4.*c*(1.-c);
-  float wet = smoothstep(-.004, .004, inside(vUv));
-  if(uBuoy > 0. && wet > 0.5){
-    float up = f(q+ivec2(0,1));
-    float dn = f(q+ivec2(0,-1));
-    if(up < v - 0.04) v = mix(v, up, uBuoy);
-    if(dn > v + 0.04) v = mix(v, dn, uBuoy);
-  }
   v = clamp(v, 0., 1.);
   float m = smoothstep(-.004, .004, inside(vUv));
   o = vec4(v, v*m, m, 1.);
@@ -94,7 +122,7 @@ void main(){
   float surface = uLevel + uTilt*(vUv.x-0.5) + uWave*chop;
   float liquid = smoothstep(-px, px, surface - vUv.y);
   float d = ph(vUv);
-  float w = max(px * 2.2, 0.006);
+  float w = max(fwidth(d) * .9, .02);
   float side = smoothstep(.5 - w, .5 + w, d);
   float deep = clamp((surface - vUv.y) / max(surface, .2), 0., 1.);
   vec3 gold = vec3(1., .84, .42);
@@ -165,10 +193,11 @@ type Eddy = { x: number; y: number; vx: number; vy: number };
 export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
   const gl = openGl(canvas);
   if (!gl) return null;
-  const advect = build(gl, ADVECT),
+  const buoy = build(gl, BUOY),
+    advect = build(gl, ADVECT),
     sharpen = build(gl, SHARPEN),
     draw = build(gl, DRAW);
-  if (!advect || !sharpen || !draw) {
+  if (!buoy || !advect || !sharpen || !draw) {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
     return null;
   }
@@ -184,7 +213,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       const e = x - N / 2 + Math.sin((y / N) * 6) * N * 0.04;
-      seed[(y * N + x) * 4] = 1 / (1 + Math.exp(-e / 0.8));
+      seed[(y * N + x) * 4] = 1 / (1 + Math.exp(-e / 1.2));
     }
   const levels = Math.floor(Math.log2(N)) + 1;
   const tex = [0, 1].map(() => {
@@ -207,7 +236,23 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
     return null;
   }
-  let read = 0;
+  const psi = [0, 1].map(() => {
+    const t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, LIFT, LIFT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const f = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    return { t, f };
+  });
+  let read = 0,
+    psiRead = 0;
 
   const fingers = new Map<number, Finger>();
   let eddies: Eddy[] = [];
@@ -255,6 +300,25 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     setup();
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
     read = 1 - read;
+  }
+
+  // 前のフレームの答えから続けて解くので、少ない回数で足りる
+  function solveLift(level: number) {
+    gl!.useProgram(buoy!.prog);
+    gl!.viewport(0, 0, LIFT, LIFT);
+    gl!.uniform1i(buoy!.loc("uPsi"), 1);
+    gl!.uniform1f(buoy!.loc("uLevel"), level);
+    gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
+    gl!.activeTexture(gl!.TEXTURE1);
+    for (let i = 0; i < 24; i++) {
+      gl!.bindFramebuffer(gl!.FRAMEBUFFER, psi[1 - psiRead].f);
+      gl!.bindTexture(gl!.TEXTURE_2D, psi[psiRead].t);
+      gl!.uniform1i(buoy!.loc("uTurn"), i & 1);
+      gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
+      psiRead = 1 - psiRead;
+    }
+    gl!.bindTexture(gl!.TEXTURE_2D, psi[psiRead].t);
+    gl!.activeTexture(gl!.TEXTURE0);
   }
 
   const pack = new Float32Array(MAX * 4);
@@ -307,6 +371,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     const steps = Math.min(8, Math.max(1, Math.ceil(far / 0.025)));
     gl!.disable(gl!.BLEND);
     gl!.activeTexture(gl!.TEXTURE0);
+    solveLift(prev);
     for (let s = 0; s < steps; s++) {
       let n = 0;
       for (const m of moves.slice(0, 4))
@@ -331,19 +396,15 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
         gl!.uniform1i(advect!.loc("uCount"), n);
         gl!.uniform1f(advect!.loc("uFinger"), STIR.finger);
         gl!.uniform1f(advect!.loc("uStretch"), stretch);
+        gl!.uniform1i(advect!.loc("uPsi"), 1);
+        gl!.uniform1f(advect!.loc("uLift"), (STIR.weight * dt) / steps);
       });
       for (let k = 0; k < (steps > 2 ? 1 : 2); k++)
         pass(sharpen!, shown, () => {
           gl!.uniform1f(sharpen!.loc("uGather"), STIR.gather);
           gl!.uniform1f(sharpen!.loc("uShare"), 0.5);
-          gl!.uniform1f(sharpen!.loc("uBuoy"), 0);
         });
     }
-    pass(sharpen!, shown, () => {
-      gl!.uniform1f(sharpen!.loc("uGather"), 0);
-      gl!.uniform1f(sharpen!.loc("uShare"), 0.5);
-      gl!.uniform1f(sharpen!.loc("uBuoy"), 0.22);
-    });
     prev = shown;
     let push = 0,
       lean = 0;
@@ -402,8 +463,8 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", up);
-    for (const p of [advect, sharpen, draw]) gl.deleteProgram(p.prog);
-    for (const t of tex) {
+    for (const p of [buoy, advect, sharpen, draw]) gl.deleteProgram(p.prog);
+    for (const t of [...tex, ...psi]) {
       gl.deleteTexture(t.t);
       gl.deleteFramebuffer(t.f);
     }
