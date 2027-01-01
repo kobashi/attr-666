@@ -1015,7 +1015,7 @@ function Portrait() {
   const [pose, setPose] = useState<string | null>(null);
   const [poseOn, setPoseOn] = useState(false);
   const [face, setFace] = useState("");
-  const [faceOn, setFaceOn] = useState(true);
+  const [faceOn, setFaceOn] = useState(false);
   const [coordOn, setCoordOn] = useState(false);
   const [accessoryOn, setAccessoryOn] = useState(false);
   const [gearOn, setGearOn] = useState(false);

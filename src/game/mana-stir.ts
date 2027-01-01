@@ -326,7 +326,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
         gl!.uniform1i(advect!.loc("uCount"), n);
         gl!.uniform1f(advect!.loc("uFinger"), STIR.finger);
         gl!.uniform1f(advect!.loc("uStretch"), stretch);
-        gl!.uniform1f(advect!.loc("uSink"), 0.00022);
+        gl!.uniform1f(advect!.loc("uSink"), 0.0011 / steps);
       });
       for (let k = 0; k < (steps > 2 ? 1 : 2); k++)
         pass(sharpen!, shown, () => {

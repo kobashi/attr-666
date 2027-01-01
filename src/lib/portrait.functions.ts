@@ -1896,13 +1896,6 @@ function gapFill(
     lines.push(`Do not override these eyes or makeup: ${namedFace.map((card) => card.name).join(", ")}.`);
   } else if (!holdDirection) {
     lines.push(`Gaze, unless a pose already sets it: ${roll(OPEN_GAZES)}. Not a bowed head or eyes on the floor.`);
-    if (!faceBuilt) {
-      lines.push(
-        style === "カートゥーン" || style === "デフォルメ" || style === "極デフォルメ"
-          ? "The face may be plain or odd. Keep the drawing method above. Do not rebuild it as an anime face or a realistic portrait."
-          : faceCast(cards, hint),
-      );
-    }
   }
   let clothExtra = "";
   const variant = holdDirection ? "" : costumeVariant(cards);
