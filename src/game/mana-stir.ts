@@ -199,50 +199,56 @@ function closeEar(ear: Ear | null) {
 
 function blip(ctx: AudioContext, length: number, fold: number, aim: number) {
   const t = ctx.currentTime;
-  const dur = 0.026 + (1 - fold) * 0.048;
-  const freq = 680 * 2 ** (length * 1.7);
-  const osc = ctx.createOscillator();
-  const noiseLen = Math.max(1, Math.floor(ctx.sampleRate * 0.018));
-  const buf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+  const freq = 98 * 2 ** (length * 2.15);
+  const period = 1 / freq;
+  const sustain = 0.62 + (1 - fold) * 0.7;
+  const burst = Math.max(8, Math.floor(ctx.sampleRate * period));
+  const buf = ctx.createBuffer(1, burst, ctx.sampleRate);
   const data = buf.getChannelData(0);
-  for (let i = 0; i < noiseLen; i++) {
-    const u = i / noiseLen;
-    data[i] = (Math.random() * 2 - 1) * Math.exp(-u * (16 + fold * 36));
+  for (let i = 0; i < burst; i++) {
+    const u = i / burst;
+    data[i] = (Math.random() * 2 - 1) * (1 - u * 0.35) * (0.7 + fold * 0.5);
   }
-  const noise = ctx.createBufferSource();
-  const hp = ctx.createBiquadFilter();
+  const src = ctx.createBufferSource();
+  const delay = ctx.createDelay(0.05);
+  const tone = ctx.createBiquadFilter();
+  const fb = ctx.createGain();
+  const pick = ctx.createGain();
   const amp = ctx.createGain();
-  const nAmp = ctx.createGain();
-  const mod = ctx.createOscillator();
-  const modGain = ctx.createGain();
-  osc.type = "square";
-  osc.frequency.setValueAtTime(freq, t);
-  osc.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 0.22), t + dur);
-  mod.type = "sine";
-  mod.frequency.setValueAtTime(freq * 1.5, t);
-  mod.frequency.exponentialRampToValueAtTime(Math.max(80, freq * 0.33), t + dur);
-  modGain.gain.setValueAtTime(freq * aim * 3.2, t);
-  noise.buffer = buf;
-  hp.type = "highpass";
-  hp.frequency.value = 1200 + fold * 4200;
+  const lfo = ctx.createOscillator();
+  const depth = ctx.createGain();
+  const loop = Math.min(0.962, 0.9 + (1 - fold) * 0.06);
+  src.buffer = buf;
+  delay.delayTime.setValueAtTime(period, t);
+  tone.type = "lowpass";
+  tone.Q.value = 0.4;
+  tone.frequency.setValueAtTime(700 + fold * 4200, t);
+  tone.frequency.exponentialRampToValueAtTime(420, t + sustain);
+  fb.gain.setValueAtTime(loop, t);
+  fb.gain.setValueAtTime(loop, t + sustain * 0.62);
+  fb.gain.exponentialRampToValueAtTime(0.001, t + sustain);
+  pick.gain.setValueAtTime(0.28 + fold * 0.22, t);
+  pick.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
   amp.gain.setValueAtTime(0.0001, t);
-  amp.gain.exponentialRampToValueAtTime(0.52, t + 0.0025);
-  amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  nAmp.gain.setValueAtTime(0.42 + fold * 0.28, t);
-  nAmp.gain.exponentialRampToValueAtTime(0.0001, t + 0.016);
-  mod.connect(modGain);
-  modGain.connect(osc.frequency);
-  osc.connect(amp);
-  noise.connect(hp);
-  hp.connect(nAmp);
-  nAmp.connect(amp);
+  amp.gain.exponentialRampToValueAtTime(0.5, t + 0.004);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + sustain);
+  lfo.type = "sine";
+  lfo.frequency.setValueAtTime(4.2 + fold * 2.2, t);
+  depth.gain.setValueAtTime(period * aim * 0.16, t);
+  src.connect(delay);
+  src.connect(pick);
+  delay.connect(tone);
+  tone.connect(fb);
+  fb.connect(delay);
+  delay.connect(amp);
+  pick.connect(amp);
   amp.connect(ctx.destination);
-  osc.start(t);
-  mod.start(t);
-  osc.stop(t + dur + 0.02);
-  mod.stop(t + dur + 0.02);
-  noise.start(t);
-  noise.stop(t + 0.03);
+  lfo.connect(depth);
+  depth.connect(delay.delayTime);
+  src.start(t);
+  lfo.start(t);
+  src.stop(t + period * 3);
+  lfo.stop(t + sustain + 0.05);
 }
 
 function openGl(canvas: HTMLCanvasElement) {
