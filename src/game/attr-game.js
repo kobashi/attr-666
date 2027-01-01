@@ -317,9 +317,20 @@ syncPool();
 var handEl = document.getElementById("hand");
 var drawBtn = document.getElementById("drawBtn");
 var toastEl = document.getElementById("toast");
-var totalCountEl = document.getElementById("totalCount");
-var catCountEl = document.getElementById("catCount");
 var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* 裏面のロゴ。三つの「6」を巴に組み、まわりの六つの点は六枚の札。 */
+var SIX = "M-15 -19C-15 -37 -3 -50 17 -51C7 -46 0 -40 -3 -32.5A15 15 0 1 1 -15 -19ZM-6 -19A6.2 6.2 0 1 0 6.4 -19A6.2 6.2 0 1 0 -6 -19Z";
+var BACK_LOGO =
+  '<span class="logo" aria-hidden="true">' +
+    '<svg viewBox="-66 -66 132 132">' +
+      '<circle r="62" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
+      '<circle r="56.5" fill="none" stroke="currentColor" stroke-width=".7" opacity=".6"/>' +
+      [0, 120, 240].map(function(a){ return '<path d="' + SIX + '" fill="currentColor" fill-rule="evenodd" transform="rotate(' + a + ')"/>'; }).join("") +
+      [30, 90, 150, 210, 270, 330].map(function(a){ return '<circle cy="-62" r="3.4" fill="currentColor" transform="rotate(' + a + ')"/>'; }).join("") +
+    '</svg>' +
+    '<span class="logoWord">属性<i>666</i></span>' +
+  '</span>';
 
 var slots = [];   // {el, card, keep}
 var draws = 0;
@@ -451,11 +462,13 @@ function buildSlots(){
   }, true);
   for (var i = 0; i < 6; i++){
     var slot = document.createElement("div");
-    slot.className = "slot";
+    slot.className = "slot facedown";
+    slot.style.setProperty("--i", String(i));
     var btn = document.createElement("button");
     btn.type = "button";
     btn.className = "card flipped";
     btn.setAttribute("aria-pressed", "false");
+    btn.setAttribute("aria-label", "伏せたカード。タップでめくる");
     btn.innerHTML =
       '<span class="sheet">' +
         '<span class="face front">' +
@@ -464,7 +477,7 @@ function buildSlots(){
           '<span class="attr"></span>' +
           '<span class="group"></span>' +
         '</span>' +
-        '<span class="face back"><span class="mark">属</span></span>' +
+        '<span class="face back">' + BACK_LOGO + '</span>' +
       '</span>';
     (function(idx, btn){
       var startX = 0;
@@ -566,6 +579,7 @@ function buildSlots(){
       }
       btn.addEventListener("pointerdown", function(e){
         if (e.button != null && e.button !== 0) return;
+        if (!opened || btn.parentElement.classList.contains("facedown")) return;
         if (glossOpen){
           hideGloss();
           return;
@@ -590,7 +604,10 @@ function buildSlots(){
           showGloss(current(), startX, startY);
         }, 520);
       });
-      btn.addEventListener("click", function(e){ e.preventDefault(); });
+      btn.addEventListener("click", function(e){
+        e.preventDefault();
+        if (!opened) cutDeck(idx);
+      });
       btn.addEventListener("contextmenu", function(e){ e.preventDefault(); });
     })(i, btn);
     slot.appendChild(btn);
@@ -768,9 +785,11 @@ function firstHandOfDay(){
 function markHandOfDay(){
   try { window.localStorage.setItem("attr-cut-day", dayKey()); } catch (e) {}
 }
-function cutDeck(){
+/* めくる。触れた札が先に返り、残りは近い順に続く。 */
+function cutDeck(from){
   if (opened || busy) return;
   opened = true;
+  var hidden = slots.filter(function(s){ return s.el.parentElement.classList.contains("facedown"); });
   document.body.classList.remove("hand-awaiting");
   var long = firstHandOfDay();
   markHandOfDay();
@@ -787,9 +806,40 @@ function cutDeck(){
   }
   var full = slots.every(function(s){ return s.keep && s.card; });
   applySeal(full);
-  requestAnimationFrame(function(){
-    requestAnimationFrame(function(){ dealHand(long); });
+  revealHand(hidden, slots[from] || hidden[0], long);
+}
+function revealHand(hidden, first, long){
+  if (!hidden.length || !first) return;
+  function center(s){
+    var box = s.el.parentElement.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }
+  var origin = center(first);
+  var order = hidden.map(function(s){
+    var c = center(s);
+    return { slot: s, far: Math.hypot(c.x - origin.x, c.y - origin.y) };
+  }).sort(function(a, b){ return a.far - b.far; });
+  order.forEach(function(job, i){
+    var host = job.slot.el.parentElement;
+    var wait = i ? (long ? 620 + (i - 1) * 210 : 360 + (i - 1) * 120) : 0;
+    function turn(){
+      host.classList.remove("facedown");
+      if (!reduced && job.slot.card){
+        host.classList.add("revealing");
+        setTimeout(function(){ host.classList.remove("revealing"); }, 720);
+      }
+      playLand(long && i === order.length - 1);
+    }
+    if (reduced || !wait) turn();
+    else setTimeout(turn, wait);
   });
+}
+function showOpening(){
+  var left = slots.filter(function(s){ return s.el.parentElement.classList.contains("facedown"); }).length;
+  var lead = document.getElementById("openingLead");
+  var btn = document.getElementById("cutPrompt");
+  if (lead) lead.textContent = left === slots.length ? "6枚そろうと、ひとりのキャラになる。" : "キープした札が待っている。";
+  if (btn) btn.textContent = left === slots.length ? "カードをめくる" : left ? "残り" + left + "枚をめくる" : "続きから";
 }
 
 var audioCtx = null;
@@ -904,19 +954,6 @@ function arrive(slot, order){
   var delay = armDeal(host, order);
   requestAnimationFrame(function(){ startDeal(host, delay, false); });
 }
-function dealHand(long){
-  var jobs = [];
-  slots.forEach(function(slot, i){
-    if (!slot.card) return;
-    var host = slot.el.parentElement;
-    if (!host) return;
-    jobs.push({ host: host, delay: armDeal(host, i) });
-  });
-  requestAnimationFrame(function(){
-    jobs.forEach(function(job){ startDeal(job.host, job.delay, !!long); });
-  });
-}
-
 function paint(slot){
   var c = slot.card;
   slot.el.style.setProperty("--hue", c.hue);
@@ -929,8 +966,6 @@ function paint(slot){
   attr.textContent = c.name;
   attr.className = "attr" + (c.name.length >= 8 ? " xlong" : c.name.length >= 6 ? " long" : c.name.length === 5 ? " l5" : c.name.length === 4 ? " l4" : "");
   slot.el.querySelector(".group").textContent = c.group;
-  var mark = slot.el.querySelector(".back .mark");
-  if (mark) mark.textContent = "属";
   var num = slot.el.querySelector(".no");
   if (num) num.textContent = c.custom ? "追加" : "";
   fitCat(slot.el);
@@ -1016,6 +1051,7 @@ function restoreHand(){
     slot.el.setAttribute("aria-pressed", "true");
     paint(slot);
     slot.el.classList.remove("flipped");
+    slot.el.parentElement.classList.remove("facedown");
     placed++;
   });
   if (!placed) return false;
@@ -1063,16 +1099,28 @@ if (clearKeepBtn) clearKeepBtn.addEventListener("click", function(){
   toast("キープを解除しました");
 });
 
-/* Counts: base deck size plus however many keywords the user has added. */
-function customCountForMode(){
-  return activeList().reduce(function(sum, side){ return sum + customCards[side].length; }, 0);
-}
+/* 最下部の利用状況に出す数。収録は表・裏・混の合計、追加語は自分の分だけ。
+   全員の追加語の数はサーバで数える（共用一覧は500語で切れるため）。 */
 function updateCounts(){
   var on = activeList();
-  var base = on.reduce(function(sum, side){ return sum + SIZE[side]; }, 0);
-  var added = customCountForMode();
-  totalCountEl.textContent = base + (added ? "＋追加" + added : "");
-  catCountEl.textContent = on.reduce(function(sum, side){ return sum + DECKS[side].length; }, 0);
+  var mine = 0;
+  var local = 0;
+  SIDES.forEach(function(side){
+    customCards[side].forEach(function(c){
+      if (!c.shared) local++;
+      if (!c.shared || c.mine) mine++;
+    });
+  });
+  function put(id, value){
+    var el = document.getElementById(id);
+    if (el) el.textContent = value.toLocaleString("ja-JP");
+  }
+  put("totalCount", on.reduce(function(sum, side){ return sum + SIZE[side]; }, 0));
+  put("catCount", on.reduce(function(sum, side){ return sum + DECKS[side].length; }, 0));
+  put("mineWords", mine);
+  put("localWords", local);
+  var row = document.getElementById("localWordsRow");
+  if (row) row.hidden = !local;
 }
 function refreshPools(){
   CARDS = computePools();
@@ -1666,6 +1714,7 @@ function fill(onlyEmpty){
   }
   var fresh = pick(exclude, targets.length);
   targets.forEach(function(slot, i){
+    if (!opened) slot.el.parentElement.classList.add("facedown");
     slot.card = fresh[i] || null;
     if (!slot.card){
       slot.el.classList.add("flipped");
@@ -1674,6 +1723,7 @@ function fill(onlyEmpty){
     paint(slot);
     slot.el.classList.remove("flipped");
   });
+  if (!opened) showOpening();
   updateSummary();
 }
 
@@ -1791,10 +1841,11 @@ updateCounts();
 renderDeck();
 restoreHand();
 document.body.classList.add("hand-awaiting");
+showOpening();
 var echoBtn = document.getElementById("echo");
 if (echoBtn) echoBtn.addEventListener("click", restoreEcho);
 var cutBtn = document.getElementById("cutPrompt");
-if (cutBtn) cutBtn.addEventListener("click", cutDeck);
+if (cutBtn) cutBtn.addEventListener("click", function(){ cutDeck(); });
 var chargeWanted = false;
 var chargeNodes = null;
 var chargeTimer = 0;

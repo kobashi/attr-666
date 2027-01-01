@@ -65,7 +65,7 @@ body[data-mode="ura"] .back {
 body[data-mode="ura"] .back:before {
   border-color: #e3b7c48c;
 }
-body[data-mode="ura"] .back .mark {
+body[data-mode="ura"] .back .logo {
   color: #eec9d4;
   border-color: #eec9d499;
 }
@@ -109,7 +109,7 @@ body[data-mode="chaotic"] .back,
 body[data-mode="chaotic"] .back:before {
   border-color: #c4aaff8c;
 }
-body[data-mode="chaotic"] .back .mark {
+body[data-mode="chaotic"] .back .logo {
   color: #d8c6ff;
   border-color: #d8c6ff99;
 }
@@ -151,13 +151,6 @@ main {
   margin: 0 auto;
   padding: 28px 18px 56px;
 }
-.lead {
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 16px;
-  margin-bottom: 18px;
-  display: flex;
-}
 h1 {
   letter-spacing: 0.02em;
   margin: 0;
@@ -167,26 +160,6 @@ h1 {
   font-size: clamp(28px, 5.4vw, 44px);
   font-weight: 800;
   line-height: 1.15;
-}
-h1 .n {
-  color: var(--accent);
-}
-.lead p {
-  color: var(--muted);
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.7;
-}
-.counts {
-  color: var(--muted);
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.4;
-}
-.counts b {
-  color: var(--accent);
 }
 .screenCount {
   color: var(--muted);
@@ -344,9 +317,6 @@ button {
   main {
     padding-top: 14px;
   }
-  .lead {
-    margin-bottom: 10px;
-  }
   .controls {
     margin-bottom: 12px;
     padding: 10px;
@@ -473,33 +443,106 @@ body.hand-tense .hand .slot:nth-of-type(6) {
   body.hand-sealed .hand .slot:nth-of-type(6),
   body.hand-tense .hand .slot:nth-of-type(6) { transform: translate(calc(-8px * var(--pull)), calc(-10px * var(--pull))); }
 }
-body.hand-awaiting .hand .slot {
+/* 伏せた札。裏面のロゴを見せ、めくられるのを待つ。 */
+.slot.facedown .sheet,
+.card.flipped .sheet {
+  transform: rotateY(180deg);
+}
+.slot.revealing {
+  z-index: 20;
+}
+.slot.revealing .sheet {
+  animation: turnOver 0.7s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+@keyframes turnOver {
+  0% {
+    transform: rotateY(180deg);
+  }
+  45% {
+    transform: translateY(-14px) rotateY(80deg) scale(1.1);
+  }
+  100% {
+    transform: none;
+  }
+}
+body.hand-awaiting .hand .card {
+  touch-action: manipulation;
+}
+/* 一枚ずつ順に浮いて、めくれかけて戻る。光も一緒に横切る。 */
+body.hand-awaiting .slot.facedown .sheet {
+  animation: tempt 5.4s ease-in-out calc(var(--i) * 0.9s + 0.6s) infinite;
+}
+@keyframes tempt {
+  0%,
+  18%,
+  100% {
+    transform: rotateY(180deg);
+  }
+  6% {
+    transform: translateY(-7px) rotateY(148deg) rotateZ(-2deg) scale(1.04);
+  }
+  11% {
+    transform: translateY(-7px) rotateY(192deg) rotateZ(1deg) scale(1.04);
+  }
+}
+.back:after {
+  content: "";
+  background: linear-gradient(105deg, transparent 38%, #fff3c94d 48%, #ffffff66 50%, #fff3c94d 52%, transparent 62%);
   opacity: 0;
   pointer-events: none;
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
 }
-.cutPrompt {
+body.hand-awaiting .slot.facedown .back:after {
+  animation: glint 5.4s ease-in-out calc(var(--i) * 0.9s + 0.6s) infinite;
+}
+@keyframes glint {
+  0% {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+  16% {
+    opacity: 1;
+    transform: translateX(100%);
+  }
+  17%,
+  100% {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+.opening {
   display: none;
 }
-body.hand-awaiting .cutPrompt {
-  z-index: 4;
-  width: min(148px, 46%);
-  aspect-ratio: 5 / 7;
-  color: #e3b959;
-  letter-spacing: 0.16em;
-  background:
-    repeating-linear-gradient(45deg, #ffffff14 0 2px, transparent 2px 12px),
-    radial-gradient(90% 70% at 50% 42%, var(--back1), var(--back2));
-  border: 1px solid #e3b95999;
-  border-radius: 16px;
-  justify-content: center;
+body.hand-awaiting .opening {
+  text-align: center;
+  flex-direction: column;
   align-items: center;
-  font-size: 15px;
-  font-weight: 900;
+  gap: 14px;
+  margin: 22px 0 8px;
   display: flex;
+}
+.opening p {
+  margin: 0;
+  font-family:
+    Shippori Mincho B1,
+    serif;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.5;
+}
+.opening .draw {
+  min-width: min(280px, 80%);
+}
+.srOnly {
+  clip-path: inset(50%);
+  white-space: nowrap;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  overflow: hidden;
 }
 .echo {
   color: var(--ink);
@@ -551,6 +594,7 @@ body.hand-awaiting .cutPrompt {
   animation: dealIn 0.72s cubic-bezier(0.15, 0.85, 0.22, 1) both;
 }
 .sheet {
+  transform-style: preserve-3d;
   pointer-events: none;
   position: absolute;
   inset: 0;
@@ -731,23 +775,34 @@ body.hand-awaiting .cutPrompt {
   position: absolute;
   inset: 8px;
 }
-.back .mark {
+.logo {
   color: #e9c96f;
-  letter-spacing: 0.1em;
-  text-indent: 0.1em;
-  background: #0000002e;
-  border: 1px solid #e9c96fa6;
-  border-radius: 50%;
-  justify-content: center;
+  flex-direction: column;
   align-items: center;
-  width: 86px;
-  height: 86px;
+  gap: 5cqw;
+  display: flex;
+  position: relative;
+}
+.logo svg {
+  width: 62cqw;
+  height: 62cqw;
+  display: block;
+}
+.logoWord {
+  letter-spacing: 0.08em;
+  text-indent: 0.08em;
+  white-space: nowrap;
   font-family:
     Shippori Mincho B1,
     serif;
-  font-size: clamp(30px, 5vw, 42px);
+  font-size: 15.5cqw;
   font-weight: 800;
-  display: flex;
+  line-height: 1;
+}
+.logoWord i {
+  letter-spacing: 0.04em;
+  margin-left: 0.12em;
+  font-style: normal;
 }
 .card:focus-visible {
   outline: 3px solid var(--accent);
@@ -771,14 +826,14 @@ body.hand-awaiting .cutPrompt {
 .card.is-ura .back {
   border-color: #d98aa5cc;
 }
-.card.is-ura .back .mark {
+.card.is-ura .back .logo {
   color: #f0b9c9;
   border-color: #f0b9c9cc;
 }
 .card.is-chaotic .back {
   border-color: #a78bfacc;
 }
-.card.is-chaotic .back .mark {
+.card.is-chaotic .back .logo {
   color: #d8c6ff;
   border-color: #d8c6ffcc;
 }
@@ -1469,8 +1524,11 @@ details[open] summary:after {
   .card {
     transform: none;
   }
-  .back {
-    display: none;
+  body.hand-awaiting .slot.facedown .sheet,
+  body.hand-awaiting .slot.facedown .back:after,
+  .slot.revealing .sheet,
+  .slot.dealing .sheet {
+    animation: none;
   }
 }
 

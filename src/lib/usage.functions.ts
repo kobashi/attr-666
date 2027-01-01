@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { getSql } from "@/lib/db";
 
 type Counts = { draws: number; portraits: number };
-type Stats = { mine: Counts; all: Counts };
+/** words はユーザーが追加して共用している語の数。数えられなければ null。 */
+type Stats = { mine: Counts; all: Counts; words: number | null };
 
 const recent = new Map<string, number[]>();
 
@@ -19,14 +20,27 @@ function allow(clientId: string) {
   return true;
 }
 
+async function countWords() {
+  try {
+    const sql = await getSql();
+    const rows = await sql<{ n: number }>`select count(*) as n from shared_keywords`;
+    return Number(rows[0]?.n ?? 0);
+  } catch {
+    return null;
+  }
+}
+
 async function readStats(clientId: string): Promise<Stats> {
   const sql = await getSql();
-  const rows = await sql<{ scope: string; draws: number; portraits: number }>`
-    select scope, draws, portraits from usage_counters
-    where scope = ${clientId} or scope = 'all'
-  `;
+  const [rows, words] = await Promise.all([
+    sql<{ scope: string; draws: number; portraits: number }>`
+      select scope, draws, portraits from usage_counters
+      where scope = ${clientId} or scope = 'all'
+    `,
+    countWords(),
+  ]);
   const empty = { draws: 0, portraits: 0 };
-  const stats: Stats = { mine: { ...empty }, all: { ...empty } };
+  const stats: Stats = { mine: { ...empty }, all: { ...empty }, words };
   for (const row of rows) {
     const counts = { draws: Number(row.draws), portraits: Number(row.portraits) };
     if (row.scope === "all") stats.all = counts;

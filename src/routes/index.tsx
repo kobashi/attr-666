@@ -47,6 +47,7 @@ function Home() {
               : await addSharedKeyword({ data: { name, cat: detail.cat, side: detail.side } });
           if (!live) return;
           host.__attrApplyShared?.(res.rows);
+          window.dispatchEvent(new CustomEvent("attr-usage"));
           if (detail.op === "remove") {
             host.__attrToast?.(res.ok ? `「${name}」を共用から外しました` : res.error);
           } else if (res.ok) {
@@ -80,6 +81,7 @@ function Home() {
             break;
           }
         }
+        if (pending.length) window.dispatchEvent(new CustomEvent("attr-usage"));
       } catch {
         /* 共用一覧が取れなくても、このブラウザの語はそのまま使える */
       }
@@ -94,19 +96,15 @@ function Home() {
     <>
       <main>
         <Who />
-        <div className="lead">
-          <h1>属性666</h1>
-          <p className="counts">
-            全 <b id="totalCount">1913</b> 種
-            <b id="catCount">117</b> カテゴリ
-          </p>
-        </div>
+        <h1 className="srOnly">属性666</h1>
 
-        <section className="hand" id="hand" aria-label="引いた6枚の属性カード">
-          <button type="button" id="cutPrompt" className="cutPrompt">
-            束を切る
+        <section className="hand" id="hand" aria-label="引いた6枚の属性カード" />
+        <div className="opening">
+          <p id="openingLead">6枚そろうと、ひとりのキャラになる。</p>
+          <button type="button" id="cutPrompt" className="draw">
+            カードをめくる
           </button>
-        </section>
+        </div>
         <button type="button" id="echo" className="echo" hidden />
 
         <Portrait />
@@ -548,6 +546,7 @@ function UsageBoard() {
   const [stats, setStats] = useState({
     mine: { draws: 0, portraits: 0 },
     all: { draws: 0, portraits: 0 },
+    words: null as number | null,
   });
   const [quota, setQuota] = useState(emptyQuota);
 
@@ -593,6 +592,27 @@ function UsageBoard() {
   return (
     <section className="usage" aria-label="利用状況">
       <div className="label">利用状況</div>
+      <p className="usageDraws">
+        属性
+        <span>
+          収録 <b id="totalCount">0</b> 語
+        </span>
+        <span>
+          <b id="catCount">0</b> カテゴリ
+        </span>
+      </p>
+      <p className="usageDraws">
+        ユーザー追加語
+        <span>
+          全体 <b>{stats.words == null ? "—" : stats.words.toLocaleString("ja-JP")}</b> 語
+        </span>
+        <span>
+          自分 <b id="mineWords">0</b> 語
+        </span>
+        <span id="localWordsRow" hidden>
+          うち未共用 <b id="localWords">0</b> 語
+        </span>
+      </p>
       <p className="usageDraws">
         引き直し
         <span>
