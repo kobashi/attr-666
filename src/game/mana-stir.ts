@@ -138,46 +138,58 @@ void main(){
   o = vec4(col, smoothstep(.5,.5-2.*px,R));
 }`;
 
-// 指の周囲だけを見る。色の重心は使わない。
+// 指の軌道に沿って境界を見る。色の重心は使わない。
 // r: 長さ  g: 折れ  b: 法線の向き
 const PROBE = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
-uniform sampler2D uTex; uniform float uLevel; uniform vec2 uFocus; uniform float uSpan;
+uniform sampler2D uTex; uniform float uLevel;
+uniform vec2 uPath[48]; uniform int uCount; uniform float uRadius;
+vec2 grad(vec2 p){
+  float h = 1.5 / 256.;
+  return vec2(
+    texture(uTex, p + vec2(h, 0.)).r - texture(uTex, p - vec2(h, 0.)).r,
+    texture(uTex, p + vec2(0., h)).r - texture(uTex, p - vec2(0., h)).r
+  );
+}
 void main(){
   float len = 0., fold = 0.;
   vec2 dir = vec2(0.);
-  const int N = 32;
-  float cell = uSpan / float(N);
-  float step = max(cell * .55, 1. / 256.);
-  for(int y = 0; y < N; y++){
-    for(int x = 0; x < N; x++){
-      vec2 p = uFocus + (vec2(x, y) + 0.5) * cell - uSpan * 0.5;
-      if(p.y > uLevel || length(p - 0.5) > 0.49) continue;
-      vec2 g = vec2(
-        texture(uTex, p + vec2(step, 0.)).r - texture(uTex, p - vec2(step, 0.)).r,
-        texture(uTex, p + vec2(0., step)).r - texture(uTex, p - vec2(0., step)).r
-      );
-      float mag = length(g);
-      float on = smoothstep(.05, .22, mag);
-      if(on < .01) continue;
-      vec2 q = p + vec2(cell, cell * .65);
-      vec2 h = vec2(
-        texture(uTex, q + vec2(step, 0.)).r - texture(uTex, q - vec2(step, 0.)).r,
-        texture(uTex, q + vec2(0., step)).r - texture(uTex, q - vec2(0., step)).r
-      );
-      float mag2 = length(h);
-      float turn = 0.;
-      if(mag2 > .05){
-        vec2 n1 = g / mag, n2 = h / mag2;
-        turn = abs(n1.x * n2.y - n1.y * n2.x);
-      }
-      len += on;
-      fold += turn * on;
-      dir += g * on;
+  vec2 prevN = vec2(1., 0.);
+  float prevOn = 0.;
+  int count = clamp(uCount, 1, 48);
+  for(int i = 0; i < 48; i++){
+    if(i >= count) break;
+    vec2 p = uPath[i];
+    vec2 prev = uPath[max(i - 1, 0)];
+    vec2 next = uPath[min(i + 1, count - 1)];
+    vec2 tang = next - prev;
+    float tl = length(tang);
+    vec2 nrm = tl > 1e-4 ? vec2(-tang.y, tang.x) / tl : vec2(0., 1.);
+    float best = 0.;
+    vec2 bestG = vec2(0.);
+    for(int k = 0; k < 9; k++){
+      float s = (float(k) - 4.) / 4. * uRadius;
+      vec2 q = p + nrm * s;
+      if(q.y > uLevel || length(q - 0.5) > 0.49) continue;
+      vec2 g = grad(q);
+      float on = smoothstep(.05, .22, length(g));
+      if(on > best){ best = on; bestG = g; }
+    }
+    len += best;
+    if(best > .15 && prevOn > .15){
+      vec2 n = bestG / max(length(bestG), 1e-4);
+      fold += abs(prevN.x * n.y - prevN.y * n.x) * min(best, prevOn);
+    }
+    if(best > .15){
+      dir += bestG;
+      prevN = bestG / max(length(bestG), 1e-4);
+      prevOn = best;
+    }else{
+      prevOn = 0.;
     }
   }
-  float length01 = clamp(len / 30., 0., 1.);
+  float length01 = clamp(len / max(float(count) * .65, 1.), 0., 1.);
   float fold01 = clamp(fold / max(len, 1.) * 3.2, 0., 1.);
   float aim = atan(dir.y, dir.x) / 6.2831853 + .5;
   o = vec4(length01, fold01, aim, 1.);
@@ -299,11 +311,35 @@ type Finger = {
   x: number;
   y: number;
   path: { x: number; y: number }[];
+  trail: { x: number; y: number }[];
   vx: number;
   vy: number;
   since: number;
 };
 type Eddy = { x: number; y: number; vx: number; vy: number };
+
+function resampleTrail(points: { x: number; y: number }[], maxCount: number) {
+  if (points.length <= 1) return points.slice(0, 1);
+  const dist = [0];
+  for (let i = 1; i < points.length; i++) {
+    dist.push(dist[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  }
+  const total = dist[dist.length - 1] ?? 0;
+  if (total < 1e-4) return [points[points.length - 1]];
+  const count = Math.min(maxCount, Math.max(2, Math.ceil(total / 0.01)));
+  const out: { x: number; y: number }[] = [];
+  for (let k = 0; k < count; k++) {
+    const d = (total * k) / (count - 1);
+    let i = 1;
+    while (i < dist.length - 1 && dist[i] < d) i += 1;
+    const span = Math.max(1e-6, dist[i] - dist[i - 1]);
+    const t = (d - dist[i - 1]) / span;
+    const a = points[i - 1];
+    const b = points[i];
+    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  }
+  return out;
+}
 
 export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
   const gl = openGl(canvas);
@@ -393,7 +429,8 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
   const surface = canvas.parentElement ?? canvas;
   const down = (e: PointerEvent) => {
     if (e.cancelable) e.preventDefault();
-    fingers.set(e.pointerId, { ...at(e), path: [], vx: 0, vy: 0, since: 0 });
+    const p = at(e);
+    fingers.set(e.pointerId, { ...p, path: [], trail: [p], vx: 0, vy: 0, since: 0 });
     wakeSound();
     try {
       surface.setPointerCapture(e.pointerId);
@@ -405,16 +442,24 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     const finger = fingers.get(e.pointerId);
     if (!finger) return;
     if (e.cancelable) e.preventDefault();
-    finger.path.push(at(e));
+    const p = at(e);
+    finger.path.push(p);
+    const last = finger.trail[finger.trail.length - 1];
+    if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 0.006) {
+      finger.trail.push(p);
+      if (finger.trail.length > 400) finger.trail.splice(0, finger.trail.length - 400);
+    }
   };
   const up = (e: PointerEvent) => {
     const finger = fingers.get(e.pointerId);
     if (!finger) return;
+    const trail = finger.trail.slice();
     const end = finger.path.at(-1);
-    const spot = { x: end?.x ?? finger.x, y: end?.y ?? finger.y };
+    const last = trail[trail.length - 1];
+    if (end && (!last || Math.hypot(end.x - last.x, end.y - last.y) > 0.004)) trail.push(end);
     fingers.delete(e.pointerId);
     wakeSound();
-    strike(spot);
+    strike(resampleTrail(trail.length ? trail : [{ x: finger.x, y: finger.y }], 48));
   };
   surface.style.touchAction = "none";
   surface.addEventListener("pointerdown", down);
@@ -470,8 +515,16 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (sound && sound.ctx.state !== "running") sound.ctx.resume().catch(() => {});
   }
 
-  function sampleShape(level: number, spot: { x: number; y: number }) {
+  const pathBuf = new Float32Array(48 * 2);
+
+  function sampleShape(level: number, pts: { x: number; y: number }[]) {
     if (!probe || !ear) return false;
+    const n = Math.min(48, Math.max(1, pts.length));
+    pathBuf.fill(0);
+    for (let i = 0; i < n; i++) {
+      pathBuf[i * 2] = pts[i].x;
+      pathBuf[i * 2 + 1] = pts[i].y;
+    }
     gl!.useProgram(probe.prog);
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, ear.f);
     gl!.viewport(0, 0, 1, 1);
@@ -479,20 +532,21 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
     gl!.uniform1i(probe.loc("uTex"), 0);
     gl!.uniform1f(probe.loc("uLevel"), level);
-    gl!.uniform2f(probe.loc("uFocus"), spot.x, spot.y);
-    gl!.uniform1f(probe.loc("uSpan"), 0.28);
+    gl!.uniform2fv(probe.loc("uPath[0]"), pathBuf);
+    gl!.uniform1i(probe.loc("uCount"), n);
+    gl!.uniform1f(probe.loc("uRadius"), STIR.finger * 2.2);
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
     gl!.readPixels(0, 0, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, ear.pix);
     return true;
   }
 
-  function strike(spot: { x: number; y: number }) {
+  function strike(pts: { x: number; y: number }[]) {
     if (!sound) return;
     let length = 0.4,
       fold = 0.35,
       aim = 0.5;
     try {
-      if (sampleShape(shown, spot) && ear && ear.pix[3] > 0) {
+      if (sampleShape(shown, pts) && ear && ear.pix[3] > 0) {
         length = ear.pix[0] / 255;
         fold = ear.pix[1] / 255;
         aim = ear.pix[2] / 255;
