@@ -112,7 +112,7 @@ void main() {
   float T = texture2D(uPress, vUv + vec2(0.0, uTexel.y)).x;
   vec2 vel = texture2D(uTex, vUv).xy - vec2(R - L, T - B);
   float sp = length(vel);
-  if (sp > 1.8) vel *= 1.8 / sp;
+  if (sp > 6.0) vel *= 6.0 / sp;
   gl_FragColor = vec4(vel, 0.0, 1.0);
 }
 `;
@@ -132,16 +132,12 @@ void main() {
   coord = abs(coord);
   coord = 1.0 - abs(1.0 - coord);
   coord = clamp(coord, 0.0, 1.0);
-  if (uSharp > 0.5) coord.y = min(coord.y, uLevel);
-  if (uSharp > 0.5 && vUv.y > uLevel) coord = vUv;
-  vec2 nearest = coord;
+  vec4 taken = texture2D(uSrc, coord);
   if (uSharp > 0.5) {
-    vec2 gap = vec2(1.0 / 256.0);
-    nearest = clamp((floor(coord / gap) + 0.5) * gap, gap * 0.5, 1.0 - gap * 0.5);
-  }
-  vec4 taken = texture2D(uSrc, nearest);
-  if (uSharp > 0.5) {
-    gl_FragColor = vec4(taken.r, 0.0, 0.0, 1.0);
+    float s = taken.r;
+    if (s > 0.72) s = min(1.0, s + 0.2);
+    else if (s < 0.28) s = max(0.0, s - 0.2);
+    gl_FragColor = vec4(s, 0.0, 0.0, 1.0);
   } else {
     gl_FragColor = vec4(taken.xy * uDiss, 0.0, 1.0);
   }
@@ -162,7 +158,7 @@ void main() {
   vec2 vel = texture2D(uVel, vUv).xy;
   float side = smoothstep(0.47, 0.53, texture2D(uDye, vUv).r);
   vec3 ink = mix(vec3(1.0, 0.78, 0.28), vec3(0.5, 0.18, 0.96), side);
-  float surface = clamp(uLevel + vel.y * 0.018 + sin(vUv.x * 9.0 + uTime * 0.7) * 0.006, 0.0, 1.06);
+  float surface = clamp(uLevel + vel.y * 0.045 + sin(vUv.x * 8.0 + uTime * 0.8) * 0.01, 0.0, 1.06);
   float depth = surface - vUv.y;
   float liquid = smoothstep(0.01, -0.006, -depth);
   float thick = clamp(depth / max(surface, 0.2), 0.0, 1.0);
@@ -603,8 +599,8 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
       drawTo(splat.linked, vel[1 - velRead].frame, velSize);
       bind(0, vel[velRead].tex, splatTex);
       gl.uniform2f(splatPoint, pointer.x, pointer.y);
-      gl.uniform2f(splatForce, pointer.dx * 140, pointer.dy * 140);
-      gl.uniform1f(splatRadius, 0.0016);
+      gl.uniform2f(splatForce, pointer.dx * 280, pointer.dy * 280);
+      gl.uniform1f(splatRadius, 0.0032);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       velRead = 1 - velRead;
     }
@@ -620,7 +616,7 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     bind(0, vel[velRead].tex, vortTex);
     bind(1, curlTex.tex, vortCurl);
     gl.uniform2f(vortTexel, velTexel[0], velTexel[1]);
-    gl.uniform1f(vortConf, 0);
+    gl.uniform1f(vortConf, 6);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     velRead = 1 - velRead;
 
@@ -654,17 +650,17 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     bind(0, vel[velRead].tex, advVel);
     bind(1, vel[velRead].tex, advSrc);
     gl.uniform1f(advDt, 0.016);
-    gl.uniform1f(advDiss, 0.996);
+    gl.uniform1f(advDiss, 0.992);
     gl.uniform1f(advSharp, 0);
     gl.uniform1f(advLevel, shown);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     velRead = 1 - velRead;
 
-    for (let step = 0; step < 6; step++) {
+    for (let step = 0; step < 4; step++) {
       drawTo(advect.linked, dye[1 - dyeRead].frame, dyeSize);
       bind(0, vel[velRead].tex, advVel);
       bind(1, dye[dyeRead].tex, advSrc);
-      gl.uniform1f(advDt, 0.016 / 6);
+      gl.uniform1f(advDt, 0.016 / 4);
       gl.uniform1f(advDiss, 1);
       gl.uniform1f(advSharp, 1);
       gl.uniform1f(advLevel, shown);
