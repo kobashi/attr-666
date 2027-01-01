@@ -1905,29 +1905,30 @@ function grooveBuffer(ctx, image){
   }
   function kick(b){
     at(beat * b, function(t, i){
-      var f = 150 * Math.exp(-t * 26) + 46;
-      d[i] += Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 9) * 0.9;
-    }, 0.2);
+      var f = 118 * Math.exp(-t * 22) + 42;
+      d[i] += Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 8) * 0.82;
+      d[i] += (Math.random() * 2 - 1) * Math.exp(-t * 70) * 0.28;
+    }, 0.22);
   }
   function snare(b){
     at(beat * b, function(t, i){
       var noise = Math.random() * 2 - 1;
-      var body = Math.sin(2 * Math.PI * 190 * t) * Math.exp(-t * 22);
-      d[i] += (noise * 0.75 + body) * Math.exp(-t * 13) * 0.42;
-    }, 0.14);
+      var body = Math.sin(2 * Math.PI * 220 * t) * Math.exp(-t * 18);
+      d[i] += (noise * 0.62 + body) * Math.exp(-t * 12) * 0.38;
+    }, 0.12);
   }
   function hat(b, open){
     at(beat * b, function(t, i){
-      d[i] += (Math.random() * 2 - 1) * Math.exp(-t * (open ? 16 : 48)) * (open ? 0.16 : 0.11);
-    }, open ? 0.11 : 0.035);
+      d[i] += (Math.random() * 2 - 1) * Math.exp(-t * (open ? 14 : 55)) * (open ? 0.1 : 0.07);
+      d[i] += Math.sin(2 * Math.PI * 1680 * t) * Math.exp(-t * 36) * 0.08;
+    }, open ? 0.09 : 0.03);
   }
   function stab(b){
-    var freqs = image ? [196, 233.08, 293.66] : [246.94, 311.13, 369.99];
+    var freqs = image ? [174.61, 261.63] : [220, 329.63];
     at(beat * b, function(t, i){
-      var s = 0;
-      for (var k = 0; k < freqs.length; k++) s += Math.sin(2 * Math.PI * freqs[k] * t);
-      d[i] += s / freqs.length * Math.exp(-t * 7) * 0.32;
-    }, 0.26);
+      var s = Math.sin(2 * Math.PI * freqs[0] * t) + Math.sin(2 * Math.PI * (freqs[1] + 2) * t);
+      d[i] += s * 0.5 * Math.exp(-t * 11) * 0.34;
+    }, 0.18);
   }
   kick(0);
   kick(2);
@@ -1948,7 +1949,13 @@ function grooveBuffer(ctx, image){
     d[p] *= gain;
     right[p] = d[p];
   }
-  return { buffer: buf, bar: bar, dur: buf.duration };
+  var back = ctx.createBuffer(2, n, sr);
+  for (var c = 0; c < 2; c++){
+    var from = buf.getChannelData(c);
+    var to = back.getChannelData(c);
+    for (var i = 0; i < n; i++) to[i] = from[n - 1 - i];
+  }
+  return { buffer: buf, back: back, bar: bar, dur: buf.duration };
 }
 function playCharge(image){
   stopChargeNodes();
@@ -1973,6 +1980,7 @@ function playCharge(image){
     var tracking = false;
     var held = false;
     var shortLoop = false;
+    var playDir = 1;
     var holdTimer = 0;
     var lastNow = performance.now();
     var nodes = { osc: null, src: src, amp: master, ctx: ctx, extra: [], raf: 0, unbind: null };
@@ -1980,21 +1988,31 @@ function playCharge(image){
     function loopLen(){
       return shortLoop ? groove.dur / 4 : groove.dur;
     }
-    function engage(offset){
+    function startAt(forwardPos, direction){
       var prev = src;
       var len = loopLen();
-      var at = Math.max(0, Math.min(offset, Math.max(0, len - 0.02)));
+      var fp = ((forwardPos % len) + len) % len;
       var next = ctx.createBufferSource();
-      next.buffer = groove.buffer;
+      var loopStart = 0;
+      var loopEnd = len;
+      var offset = fp;
+      if (direction < 0){
+        loopStart = shortLoop ? groove.dur - len : 0;
+        loopEnd = groove.dur;
+        offset = groove.dur - fp;
+      }
+      offset = Math.max(loopStart, Math.min(offset, loopEnd - 0.02));
+      next.buffer = direction < 0 ? groove.back : groove.buffer;
       next.loop = true;
-      next.loopStart = 0;
-      next.loopEnd = len;
+      next.loopStart = loopStart;
+      next.loopEnd = loopEnd;
       next.playbackRate.value = 1;
       next.connect(master);
-      try { next.start(ctx.currentTime, at); } catch (err) { return; }
+      try { next.start(ctx.currentTime, offset); } catch (err) { return; }
       src = next;
       nodes.src = next;
-      pos = at;
+      playDir = direction;
+      pos = fp;
       try { prev.stop(); } catch (err) {}
     }
     function spin(){
@@ -2006,14 +2024,18 @@ function playCharge(image){
         var follow = motor === 0 ? 8 : 2.2;
         rate += (motor - rate) * (1 - Math.exp(-dt * follow));
       }
-      var shaped = Math.max(0, Math.min(3.2, rate));
+      var shaped = Math.max(-3.2, Math.min(3.2, rate));
       if (!scratching) angle += shaped * (Math.PI * 2) / groove.bar * dt;
       var len = loopLen();
       pos += shaped * dt;
       pos = ((pos % len) + len) % len;
+      var wantDir = playDir;
+      if (shaped < -0.08) wantDir = -1;
+      else if (shaped > 0.08) wantDir = 1;
+      if (wantDir !== playDir) startAt(pos, wantDir);
       var audible = Math.abs(shaped) < 0.04 ? 0 : 0.5;
       try {
-        src.playbackRate.setValueAtTime(Math.max(0.02, shaped), ctx.currentTime);
+        src.playbackRate.setValueAtTime(Math.max(0.02, Math.abs(shaped)), ctx.currentTime);
         master.gain.setTargetAtTime(audible, ctx.currentTime, 0.03);
       } catch (err) {}
       var deg = angle * 180 / Math.PI;
@@ -2071,9 +2093,8 @@ function playCharge(image){
         if (moved >= 0.18){
           scratching = true;
           clearTimeout(holdTimer);
-          var next = d / dt / (Math.PI * 2) * groove.bar;
-          rate = next > 0 ? next : 0;
-          if (d > 0) angle += d;
+          rate = d / dt / (Math.PI * 2) * groove.bar;
+          angle += d;
         }
         lastA = a;
         lastT = now;
@@ -2092,7 +2113,7 @@ function playCharge(image){
           seal.classList.toggle("short", shortLoop);
           if (motor === 0) motor = 1;
           pos = pos % loopLen();
-          engage(pos);
+          startAt(pos, 1);
           return;
         }
         motor = 1;
