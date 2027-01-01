@@ -1181,23 +1181,23 @@ export const writePose = createServerFn({ method: "POST" })
 type ExtraKind = "coord" | "accessory" | "gear";
 
 const COORD_REACH = [
-  "今回の振れ幅は大人しい。色は近く、柄は小さい。無地でもよい。",
-  "今回の振れ幅は普段着。着られる範囲で、色か柄の片方だけを少し外す。",
-  "今回の振れ幅は挑戦。色の衝突、変な丈、重なるレイヤー、見慣れない柄の組み合わせまで行ってよい。左右を崩す必要はない。",
-  "今回の振れ幅は実験。着られるファッションのまま、シルエットか素材を一つ大きく外す。奇抜でも、鎧や制服や舞台衣装には逃げるな。",
+  "今回の振れ幅は大人しい。色は近いが、パーツごとに明度か色相をずらす。柄は一つのパーツだけ。靴は無地で、服の柄を拾うな。",
+  "今回の振れ幅は普段着。上下で色を分け、生地も一つは違える。靴は服と別の色。",
+  "今回の振れ幅は挑戦。パーツごとに色も柄も変えてよい。靴と服を同じ柄にするな。",
+  "今回の振れ幅は実験。一つのパーツだけ素材を大きく外す。ほかは着られる服のまま。全身を一つの柄で塗るな。",
 ];
 
 const EXTRA_FALLBACK: Record<ExtraKind, string> = {
-  coord: "色は一色に近く、生地は一種類。柄は無地か、細い線を一つだけ。",
+  coord: "上着は生成りの綿、無地、襟にだけ細いステッチ。ボトムは薄いグレーのウール、無地。靴は焦げ茶のレザー、無地で服の柄は載せない。",
   accessory: "小さな金具を一つ。髪か襟につけ、それ以外は足さない。",
   gear: "掌に収まる単純な装置を一つ。光らず、脇に持つ。",
 };
 
 const COORD_FALLBACK = [
-  "色は一色に近く、生地は一種類。柄は無地か、細い線を一つだけ。",
-  "近い二色。生地の違う布を二枚重ね、柄は細かい格子。",
-  "上下で色を大きく外す。丈は違い、片側だけ布を足す。",
-  "日常の服の形のまま、大きな柄を一種類。丈は揃える。",
+  "上着は生成りの綿、無地、襟にだけ細いステッチ。ボトムは薄いグレーのウール、無地、装飾なし。靴は焦げ茶のレザー、無地。靴下は白のリブ。",
+  "シャツは淡い青のブロード、細い白のストライプ、胸のボタンだけ。スカートは濃紺のギャバジン、無地。靴は黒のスムース、無地。靴下は白。",
+  "ジャケットはオリーブのコットン、無地、袖口だけ別布。インナーは生成りの天竺、無地。パンツはカーキのチノ、無地。靴は白のキャンバス、無地。",
+  "トップスは白いニット、細かいリブ、装飾なし。ボトムはネイビーのデニム、無地。靴は茶色のスエード、無地、紐は生成り。",
 ];
 
 const STOCK_ACCESSORIES = [
@@ -1251,9 +1251,11 @@ function extraRequest(
   const task =
     kind === "coord"
       ? [
-          "この人の服のコーディネートを2文で書け。",
-          "色、生地、柄、丈、重なり。毎回同じ無地の私服に戻すな。",
-          "属性が衣装を指名しているなら、その衣装は替えず、色と生地と柄と着こなしだけを振れ。",
+          "着ている服を、パーツごとに一文で書け。",
+          "最低でも、上着かトップス、ボトムスかスカート、靴。見えていればインナーと靴下も分ける。",
+          "各パーツに、色、生地、柄、装飾を一つずつ書け。無地なら無地と書け。",
+          "全身を同じ色、同じ柄、同じ縁取りにするな。服の柄を靴や靴下まで続けて塗るな。",
+          "属性が衣装を指名しているなら、その衣装の種類は替えず、パーツごとの色、生地、柄、装飾、着こなしだけを振れ。",
           "指名が無いなら、指定された振れ幅で作れ。鎧、制服、舞台衣装は、属性が求めていない限り使うな。",
           "左右の非対称は、属性か状況が求めていない限り書くな。",
           redo === "same" ? "" : roll(COORD_REACH),
@@ -1295,7 +1297,13 @@ function extraRequest(
           : redo === "shift"
             ? "前回とは別の形にしろ。前回の名詞は使うな。その人の説明は足すな。"
             : ""
-        : redo === "same"
+        : kind === "coord"
+          ? redo === "same"
+            ? "前回と同じ衣装の種類は保て。各パーツの色、生地、柄、装飾だけを替えろ。再び全身を一色一柄にするな。文は写すな。"
+            : redo === "shift"
+              ? "前回とは別の配色と柄にしろ。パーツごとの違いは残せ。靴まで同じ柄にするな。前回の文は写すな。"
+              : ""
+          : redo === "same"
           ? "前回と同じ方向を保て。種類は残し、組み合わせだけを替えろ。文は写すな。"
           : redo === "shift"
             ? "前回とは別の方向にしろ。色、柄、物を替えろ。前回の名詞は使うな。"
@@ -1386,7 +1394,7 @@ export async function runReference(
       "A design reference sheet on a plain light background.",
       "No person, no face, no hands, no pose, no scene, no letters, no labels.",
       "Show only these designs, separated, one view each:",
-      data.coord ? `Clothing colors, fabric, and pattern: ${data.coord}` : "",
+      data.coord ? `Each garment part keeps its own color, cloth, pattern, and trim. Do not paint one pattern onto every part or onto the shoes: ${data.coord}` : "",
       data.accessory ? `One accessory: ${data.accessory}` : "",
       data.gear ? `One device or piece of equipment. It may be oversized: ${data.gear}` : "",
       "Flat clear views. Not a character illustration.",
@@ -2398,7 +2406,7 @@ function promptFor(
     faceLine(cards),
     `情感。心情だけ。文字にしない: ${brief}`,
     `状況。場所と空気。文字にしない。背景は脇役: ${scene}`,
-    extras.coord ? `服の色、生地、柄、組み合わせ。指名された衣装は替えるな: ${extras.coord}` : "",
+    extras.coord ? `服はパーツごとに描け。色、生地、柄、装飾を、そのパーツの外へ広げるな。靴を服と同じ柄にするな。指名された衣装の種類は替えるな: ${extras.coord}` : "",
     extras.accessory ? `オリジナルのアクセサリー。この人の記号として、身につけるか持つ、そばに置く。主役にするな: ${extras.accessory}` : "",
     extras.gear ? `オリジナルの装備か装置。巨大でもよい。もう一人や乗り物の主役にするな: ${extras.gear}` : "",
     extras.reference ? sheetLine(extras) : "",
@@ -2514,7 +2522,7 @@ export const drawPortrait = createServerFn({ method: "POST" })
     const pose = clean(String(input?.pose ?? ""), 300);
     const face = clean(String(input?.face ?? ""), 320);
     const faceStep = input?.faceStep !== false;
-    const coord = clean(String(input?.coord ?? ""), 320);
+    const coord = clean(String(input?.coord ?? ""), 720);
     const accessory = clean(String(input?.accessory ?? ""), 320);
     const gear = clean(String(input?.gear ?? ""), 320);
     const referenceUrl = clean(String(input?.referenceUrl ?? ""), 800);
@@ -2831,7 +2839,7 @@ export function parseJob(kind: unknown, input: {
     };
   }
   if (kind === "reference") {
-    const coord = clean(String(input?.coord ?? ""), 320);
+    const coord = clean(String(input?.coord ?? ""), 720);
     const accessory = clean(String(input?.accessory ?? ""), 320);
     const gear = clean(String(input?.gear ?? ""), 320);
     if (!coord && !accessory && !gear) throw new Error("先にコーデ、アクセサリー、装備のどれかを作ってください");
@@ -2867,7 +2875,7 @@ export function parseJob(kind: unknown, input: {
         pose: clean(String(input?.pose ?? ""), 300),
         face: clean(String(input?.face ?? ""), 320),
         faceStep: input?.faceStep !== false,
-        coord: clean(String(input?.coord ?? ""), 320),
+        coord: clean(String(input?.coord ?? ""), 720),
         accessory: clean(String(input?.accessory ?? ""), 320),
         gear: clean(String(input?.gear ?? ""), 320),
         referenceUrl: clean(String(input?.referenceUrl ?? ""), 800),
