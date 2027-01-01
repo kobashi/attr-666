@@ -1888,15 +1888,10 @@ function gapFill(
   safeCloth = false,
   faceBuilt = false,
 ) {
-  const poseCue = pose
-    ? `Pose. Draw this body pose. Do not replace it with standing or sitting: ${pose}`
-    : poseSpecified(brief)
-      ? "Pose. The character text already gives one. Follow it, including lying down or falling if that is what it says."
-      : `Pose. Not a default standing or chair pose unless it is the only fit: ${pickFitted(POSES, hint)}.`;
-  const namedFace = faceCards(cards);
   const lines = [];
   if (!holdDirection) lines.push(`Light. A lamp is not required. Window light, daylight, overcast, shade, and moonlight are allowed. If the situation names a source, use that. Keep the face readable. If it names none: ${roll(bright ? BRIGHT_LIGHTS : [...OPEN_LIGHTS, "daylight through a window", "overcast daylight", "moonlight with a readable face"])}.`);
-  lines.push(poseCue);
+  if (pose) lines.push(`Pose. Draw this body pose. Do not replace it with standing or sitting: ${pose}`);
+  const namedFace = faceCards(cards);
   if (namedFace.length) {
     lines.push(`Do not override these eyes or makeup: ${namedFace.map((card) => card.name).join(", ")}.`);
   } else if (!holdDirection) {
@@ -2434,14 +2429,18 @@ export async function runDraw(
         if (data.redraw === "motifs") {
           const motifs = seen || "extra prop, extra weapon, extra pattern";
           negative = mergeNegative(negative, motifs);
-          redrawNote = `Keep the person, the pose idea, and every keyword. Replace only these unrequested objects: ${motifs}.`;
+          redrawNote = data.pose
+            ? `Keep the person, the pose idea, and every keyword. Replace only these unrequested objects: ${motifs}.`
+            : `Keep the person and every keyword. Do not add a pose. Replace only these unrequested objects: ${motifs}.`;
           if (imageUrl) editUrl = imageUrl;
         } else {
           negative = mergeNegative(negative, seen || STRAY_FALLBACK);
           if (imageUrl) editUrl = imageUrl;
         }
       } else if (data.redraw === "same") {
-        redrawNote = "Same direction. Keep the person, palette, costume, light, and pose idea.";
+        redrawNote = data.pose
+          ? "Same direction. Keep the person, palette, costume, light, and pose idea."
+          : "Same direction. Keep the person, palette, costume, and light. Do not add a pose.";
       }
 
       let freshDraw = false;
