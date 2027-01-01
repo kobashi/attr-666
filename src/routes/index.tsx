@@ -13,6 +13,7 @@ import { DEFAULT_NEGATIVE } from "@/lib/portrait-negative";
 import { poseSpecified } from "@/lib/portrait-pose";
 import { bootAttrGame } from "../game/attr-game.js";
 import { mountManaPool } from "../game/mana-pool";
+import { mountManaStir } from "../game/mana-stir";
 import "../game/attr-game.css";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -202,10 +203,11 @@ function GachaVeil({ kind, pulse }: { kind: ChargeKind; pulse: JobPulse | null }
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || reduce || burst) return;
-    return mountManaPool(canvas, {
+    const pool = {
       isFull: () => fullRef.current,
       levelOf: () => levelRef.current,
-    }) ?? undefined;
+    };
+    return mountManaStir(canvas, pool) ?? mountManaPool(canvas, pool) ?? undefined;
   }, [burst, reduce]);
   return (
     <div
