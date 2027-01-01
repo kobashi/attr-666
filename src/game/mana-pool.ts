@@ -293,7 +293,7 @@ function mountPainted(gl: GL, canvas: HTMLCanvasElement, vert: WebGLShader, opti
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.max(2, Math.round(canvas.clientWidth * ratio));
     const height = Math.max(2, Math.round(canvas.clientHeight * ratio));
-    if (canvas.width !== width || canvas.height !== height) {
+    if (!pointer.down && (canvas.width !== width || canvas.height !== height)) {
       canvas.width = width;
       canvas.height = height;
     }
@@ -318,11 +318,15 @@ function mountPainted(gl: GL, canvas: HTMLCanvasElement, vert: WebGLShader, opti
     slot = (slot + 1) % 5;
   }
   function down(event: PointerEvent) {
-    canvas.setPointerCapture(event.pointerId);
     pointer.down = true;
     place(event);
     pointer.px = pointer.x;
     pointer.py = pointer.y;
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      /* 取れなくても追う */
+    }
   }
   function move(event: PointerEvent) {
     if (!pointer.down) return;
@@ -556,7 +560,7 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.max(2, Math.round(canvas.clientWidth * ratio));
     const height = Math.max(2, Math.round(canvas.clientHeight * ratio));
-    if (canvas.width !== width || canvas.height !== height) {
+    if (!pointer.down && (canvas.width !== width || canvas.height !== height)) {
       canvas.width = width;
       canvas.height = height;
     }
@@ -571,11 +575,15 @@ export function mountManaPool(canvas: HTMLCanvasElement, options: ManaOptions) {
     pointer.dy = pointer.y - pointer.py;
   }
   function down(event: PointerEvent) {
-    canvas.setPointerCapture(event.pointerId);
     pointer.down = true;
     place(event);
     pointer.dx = 0;
     pointer.dy = 0;
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      /* 取れなくても追う */
+    }
   }
   function move(event: PointerEvent) {
     if (!pointer.down) return;

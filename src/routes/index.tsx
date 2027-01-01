@@ -1804,22 +1804,32 @@ function Portrait() {
         {readyToDraw ? (
           <>
             <div className="styleField">
-              <span>顔</span>
-              <div className="stylePresets" role="group" aria-label="顔の組み立て">
-                <button type="button" className="ghost" aria-pressed={faceOn} disabled={busy} onClick={() => setFaceOn(true)}>
-                  組み立てる
-                </button>
+              <span>足すもの</span>
+              <div className="stylePresets" role="group" aria-label="絵に足すもの">
                 <button
                   type="button"
                   className="ghost"
-                  aria-pressed={!faceOn}
-                  disabled={busy}
+                  aria-pressed={faceOn}
                   onClick={() => {
-                    setFaceOn(false);
-                    setFace("");
+                    setFaceOn((on) => {
+                      if (on) setFace("");
+                      return !on;
+                    });
                   }}
                 >
-                  省く
+                  顔
+                </button>
+                <button type="button" className="ghost" aria-pressed={coordOn} onClick={() => { setCoordOn((on) => !on); setRefUrl(null); }}>
+                  コーデ
+                </button>
+                <button type="button" className="ghost" aria-pressed={accessoryOn} onClick={() => { setAccessoryOn((on) => !on); setRefUrl(null); }}>
+                  アクセサリー
+                </button>
+                <button type="button" className="ghost" aria-pressed={gearOn} onClick={() => { setGearOn((on) => !on); setRefUrl(null); }}>
+                  装備
+                </button>
+                <button type="button" className="ghost" aria-pressed={refOn} onClick={() => setRefOn((on) => !on)}>
+                  参照画像
                 </button>
               </div>
             </div>
@@ -1845,23 +1855,6 @@ function Portrait() {
                 {near("faceShift")}
               </div>
             ) : null}
-            <div className="styleField">
-              <span>足すもの</span>
-              <div className="stylePresets" role="group" aria-label="絵に足すもの">
-                <button type="button" className="ghost" aria-pressed={coordOn} onClick={() => { setCoordOn((on) => !on); setRefUrl(null); }}>
-                  コーデ
-                </button>
-                <button type="button" className="ghost" aria-pressed={accessoryOn} onClick={() => { setAccessoryOn((on) => !on); setRefUrl(null); }}>
-                  アクセサリー
-                </button>
-                <button type="button" className="ghost" aria-pressed={gearOn} onClick={() => { setGearOn((on) => !on); setRefUrl(null); }}>
-                  装備
-                </button>
-                <button type="button" className="ghost" aria-pressed={refOn} onClick={() => setRefOn((on) => !on)}>
-                  参照画像
-                </button>
-              </div>
-            </div>
             {coordOn ? (
               <div className="stageBlock" data-reveal="coord">
                 {coord ? <InkText key={coord} text={coord} scene /> : null}

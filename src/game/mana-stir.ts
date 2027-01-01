@@ -155,16 +155,15 @@ type Finger = {
 type Eddy = { x: number; y: number; vx: number; vy: number };
 
 export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
-  // 使えない端末で本物の canvas を汚さないよう、先に別の canvas で試す
-  const probe = openGl(document.createElement("canvas"));
-  if (!probe) return null;
-  probe.getExtension("WEBGL_lose_context")?.loseContext();
   const gl = openGl(canvas);
   if (!gl) return null;
   const advect = build(gl, ADVECT),
     sharpen = build(gl, SHARPEN),
     draw = build(gl, DRAW);
-  if (!advect || !sharpen || !draw) return null;
+  if (!advect || !sharpen || !draw) {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return null;
+  }
 
   const N = STIR.size;
   const quad = gl.createBuffer();
@@ -195,28 +194,49 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     return { t, f };
   });
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tex[0].f);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return null;
+  }
   let read = 0;
 
   const fingers = new Map<number, Finger>();
   let eddies: Eddy[] = [];
   const at = (e: PointerEvent) => {
-    const b = canvas.getBoundingClientRect();
+    const b = surface.getBoundingClientRect();
     return {
       x: (e.clientX - b.left) / Math.max(b.width, 1),
       y: 1 - (e.clientY - b.top) / Math.max(b.height, 1),
     };
   };
+  const surface = canvas.parentElement ?? canvas;
   const down = (e: PointerEvent) => {
-    canvas.setPointerCapture(e.pointerId);
+    if (e.cancelable) e.preventDefault();
     fingers.set(e.pointerId, { ...at(e), path: [], vx: 0, vy: 0, since: 0 });
+    try {
+      surface.setPointerCapture(e.pointerId);
+    } catch {
+      /* キャプチャに失敗しても、指の記録は残す */
+    }
   };
-  const move = (e: PointerEvent) => fingers.get(e.pointerId)?.path.push(at(e));
-  const up = (e: PointerEvent) => void fingers.delete(e.pointerId);
-  canvas.style.touchAction = "none";
-  canvas.addEventListener("pointerdown", down);
-  canvas.addEventListener("pointermove", move);
-  canvas.addEventListener("pointerup", up);
-  canvas.addEventListener("pointercancel", up);
+  const move = (e: PointerEvent) => {
+    const finger = fingers.get(e.pointerId);
+    if (!finger) return;
+    if (e.cancelable) e.preventDefault();
+    finger.path.push(at(e));
+  };
+  const up = (e: PointerEvent) => {
+    fingers.delete(e.pointerId);
+  };
+  surface.style.touchAction = "none";
+  surface.addEventListener("pointerdown", down);
+  surface.addEventListener("pointermove", move);
+  surface.addEventListener("pointerup", up);
+  surface.addEventListener("pointercancel", up);
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
 
   function pass(p: NonNullable<ReturnType<typeof build>>, level: number, setup: () => void) {
     gl!.useProgram(p.prog);
@@ -237,6 +257,9 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     frame = 0;
 
   function tick(now: number) {
+    frame = requestAnimationFrame(tick);
+    if (gl!.isContextLost()) return;
+    try {
     const dt = Math.min(0.033, Math.max(0.001, (now - last) / 1000));
     last = now;
     const full = options.isFull();
@@ -317,7 +340,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(2, Math.round(canvas.clientWidth * ratio)),
       h = Math.max(2, Math.round(canvas.clientHeight * ratio));
-    if (canvas.width !== w || canvas.height !== h) {
+    if (fingers.size === 0 && (Math.abs(canvas.width - w) > 2 || Math.abs(canvas.height - h) > 2)) {
       canvas.width = w;
       canvas.height = h;
     }
@@ -328,17 +351,22 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     gl!.uniform1f(draw!.loc("uTime"), (now - started) / 1000);
     gl!.uniform1f(draw!.loc("uFull"), full ? 1 : 0);
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
-    frame = requestAnimationFrame(tick);
+    } catch {
+      /* 1フレーム失敗しても、次の指は受ける */
+    }
   }
   frame = requestAnimationFrame(tick);
   canvas.dataset.mana = "stir";
 
   return () => {
     cancelAnimationFrame(frame);
-    canvas.removeEventListener("pointerdown", down);
-    canvas.removeEventListener("pointermove", move);
-    canvas.removeEventListener("pointerup", up);
-    canvas.removeEventListener("pointercancel", up);
+    surface.removeEventListener("pointerdown", down);
+    surface.removeEventListener("pointermove", move);
+    surface.removeEventListener("pointerup", up);
+    surface.removeEventListener("pointercancel", up);
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
     for (const p of [advect, sharpen, draw]) gl.deleteProgram(p.prog);
     for (const t of tex) {
       gl.deleteTexture(t.t);

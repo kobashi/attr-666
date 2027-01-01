@@ -1766,6 +1766,7 @@ details[open] summary:after {
   letter-spacing: 0.2em;
   font-size: 14px;
   font-weight: 900;
+  pointer-events: none;
 }
 .gachaVeil.image p {
   font-size: 16px;
@@ -1786,6 +1787,7 @@ details[open] summary:after {
   align-items: center;
   gap: 18px;
   translate: -50% -50%;
+  pointer-events: none;
 }
 .seal {
   position: relative;
@@ -1838,6 +1840,7 @@ details[open] summary:after {
     inset 0 0 18px #7c3aed88,
     0 0 calc(10px + var(--pour) * 34px) #e3b959cc;
   touch-action: none;
+  pointer-events: auto;
 }
 .manaGl {
   display: block;
@@ -1887,6 +1890,7 @@ details[open] summary:after {
   top: 50%;
   width: 0;
   height: 0;
+  pointer-events: none;
   animation: gachaSpin 7.5s linear infinite;
 }
 .sparks i {
