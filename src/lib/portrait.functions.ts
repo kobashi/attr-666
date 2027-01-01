@@ -1619,6 +1619,76 @@ function faceCast(cards: CardIn[], hint: string) {
   if (lead && !side) return `Face role from the text: lead. ${roll(LEAD_FACES)}.`;
   return `No role is named. Do not assume a masterpiece lead. ${roll([...SIDE_FACES, ...OPEN_FACES])}.`;
 }
+
+const POSTER_FACE =
+  /symmetr|idol|glossy|key visual|masterpiece|poster|perfect beaut|sparkling|porcelain|doll face|huge eyes|large anime|左右対称|偶像|キービジュ|マスターピース|美形|光沢|大きな瞳|キラキラ/i;
+
+function faceRole(cards: CardIn[], brief: string) {
+  const text = `${brief}\n${cards.map((card) => card.name).join("\n")}`;
+  const lead = LEAD_KEYS.some((key) => text.includes(key));
+  const side = SIDE_KEYS.some((key) => text.includes(key));
+  if (side && !lead) return "脇の顔。看板の美形にするな。覚えにくい普通さか、形の癖を一つ。";
+  if (lead && !side) return "主役の顔。完成された美形にはしない。他の顔と分ける特徴を一つだけ強く。";
+  return "役は無い。脇の顔から入れ。看板の美形にするな。";
+}
+
+function faceDraftOk(text: string) {
+  if (!text || POSTER_FACE.test(text)) return false;
+  return /brow|eye|nose|mouth|jaw|asym|skin|眉|目|鼻|口|輪郭|肌/i.test(text);
+}
+
+function faceAsk(cards: CardIn[], brief: string, scene: string, previous: string) {
+  const named = faceCards(cards).map((card) => card.name).join("、");
+  return [
+    "この人の顔を、絵へ渡す英文の一文で組み立てろ。",
+    "眉の高さ、目の大きさ、鼻、口、輪郭、左右のずれを一つ、肌の仕上げ、をその一文に入れろ。",
+    faceRole(cards, brief),
+    named ? `指名された目やメイクは残し、その周りを組み立てろ: ${named}` : "目の形は既定のアニメ目に戻すな。",
+    "左右対称な大きな瞳、光沢、偶像、キービジュアル、ポスターの主人公は書くな。",
+    "服、ポーズ、場所、心情は書くな。",
+    previous ? `前回の顔とは別の部品にしろ。前回: ${previous}` : "",
+    writerLine(cards, "picture"),
+    "英文の一文だけを返せ。",
+    `フレーバー。顔の部品以外は写すな: ${brief}`,
+    scene ? `状況。顔の部品以外は写すな: ${scene}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function faceReviewAsk(draft: string, cards: CardIn[]) {
+  const named = faceCards(cards).map((card) => card.name).join("、");
+  return [
+    "次の顔の文を読め。",
+    "左右対称な偶像、光沢のあるキービジュアル、ポスターの主人公に戻っていたら、その文は捨てて、具体的で看板ではない顔に書き直せ。",
+    "眉、目、鼻、口、輪郭、左右のずれ、肌の仕上げが欠けていたら補え。",
+    named ? `指名された目やメイクは残す: ${named}` : "",
+    "すでに部品が具体的で、看板の美形でなければ、文をそのまま返せ。",
+    "英文の一文だけを返せ。",
+    `文: ${draft}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function buildFace(apiKey: string, cards: CardIn[], brief: string, scene: string, previous: string, note?: JobNote) {
+  note?.("顔を決めています", 0.5);
+  const take = async (prompt: string) => {
+    try {
+      const raw = await askBrief(apiKey, prompt, 0.4);
+      return clean(stripUnsafeBrief(stripBriefChrome(raw)).replace(/\s+/g, " "), 320);
+    } catch {
+      return "";
+    }
+  };
+  let draft = await take(faceAsk(cards, brief, scene, previous));
+  if (!faceDraftOk(draft)) {
+    note?.("顔を読み返しています", 0.55);
+    const reviewed = await take(faceReviewAsk(draft || "empty", cards));
+    draft = faceDraftOk(reviewed) ? reviewed : "";
+  }
+  return draft || faceCast(cards, `${brief}\n${scene}`);
+}
 const OPEN_RENDERS = [
   "1990s cel, flat color, hard shadow",
   "current TV anime with restrained highlights",
@@ -1795,7 +1865,18 @@ function costumeVariant(cards: CardIn[]) {
   return roll(pool) + locked;
 }
 
-function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, brief: string, pose: string, holdDirection = false, detail = "usual", safeCloth = false) {
+function gapFill(
+  cards: CardIn[],
+  style: string,
+  bright: boolean,
+  hint: string,
+  brief: string,
+  pose: string,
+  holdDirection = false,
+  detail = "usual",
+  safeCloth = false,
+  faceBuilt = false,
+) {
   const poseCue = pose
     ? `Pose. Draw this body pose. Do not replace it with standing or sitting: ${pose}`
     : poseSpecified(brief)
@@ -1809,11 +1890,13 @@ function gapFill(cards: CardIn[], style: string, bright: boolean, hint: string, 
     lines.push(`Do not override these eyes or makeup: ${namedFace.map((card) => card.name).join(", ")}.`);
   } else if (!holdDirection) {
     lines.push(`Gaze, unless a pose already sets it: ${roll(OPEN_GAZES)}. Not a bowed head or eyes on the floor.`);
-    lines.push(
-      style === "カートゥーン" || style === "デフォルメ" || style === "極デフォルメ"
-        ? "The face may be plain or odd. Keep the drawing method above. Do not rebuild it as an anime face or a realistic portrait."
-        : faceCast(cards, hint),
-    );
+    if (!faceBuilt) {
+      lines.push(
+        style === "カートゥーン" || style === "デフォルメ" || style === "極デフォルメ"
+          ? "The face may be plain or odd. Keep the drawing method above. Do not rebuild it as an anime face or a realistic portrait."
+          : faceCast(cards, hint),
+      );
+    }
   }
   let clothExtra = "";
   const variant = holdDirection ? "" : costumeVariant(cards);
@@ -2098,6 +2181,7 @@ function promptFor(
   steerOrnament: boolean,
   safeOrnament = false,
   dropStray = false,
+  face = "",
   extras: { coord: string; accessory: string; gear: string; reference: boolean; withPrevious: boolean } = {
     coord: "",
     accessory: "",
@@ -2111,7 +2195,7 @@ function promptFor(
     ? "Do not crop at the waist. Include the legs, feet, seat, or tail the text needs."
     : "";
   const taste = style ? `How to draw. Keep every named trait, but construct the picture this way: ${styleHint(style)}` : "";
-  const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail, safeOrnament);
+  const gaps = gapFill(cards, style, bright, `${brief}\n${scene}\n${cards.map((card) => card.name).join("\n")}`, brief, pose, holdDirection, detail, safeOrnament, Boolean(face));
   const filler = fillerPlan(steerOrnament && aboutCostume(cards), cards, detail, safeOrnament);
   const ban = dropStray ? ornamentBan(cards, `${gaps.extra}\n${filler.chosen}`) : "";
   const banLine = ban ? `Avoid: ${ban}.` : "";
@@ -2122,6 +2206,7 @@ function promptFor(
   return [
     banLine,
     "One clothed adult, large in the frame, the only subject. The background is only the place behind them.",
+    face ? `Face. Build only this face. Not a masterpiece, not an idol, not a key visual: ${face}` : "",
     taste,
     "Every keyword is a trait of this person. Follow the Japanese notes. Do not split a word into an object, or turn a temperament into another person, a monster, or a machine.",
     `意味: ${drawBrief(cards)}`,
@@ -2233,7 +2318,7 @@ async function strayMotifs(apiKey: string, imageUrl: string, cards: CardIn[], sw
 
 export const drawPortrait = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { cards?: CardIn[]; mode?: string; negative?: string; style?: string; detail?: string; shift?: boolean; redraw?: string; previousUrl?: string; clientId?: string; brief?: string; scene?: string; pose?: string; coord?: string; accessory?: string; gear?: string; referenceUrl?: string }) => {
+  .validator((input: { cards?: CardIn[]; mode?: string; negative?: string; style?: string; detail?: string; shift?: boolean; redraw?: string; previousUrl?: string; clientId?: string; brief?: string; scene?: string; pose?: string; face?: string; coord?: string; accessory?: string; gear?: string; referenceUrl?: string }) => {
     const mode = MODES.includes(input?.mode as Mode) ? (input.mode as Mode) : null;
     const cards = sixCards(input);
     if (!mode) throw new Error("手札が揃っていません");
@@ -2246,11 +2331,12 @@ export const drawPortrait = createServerFn({ method: "POST" })
     const brief = clean(String(input?.brief ?? ""), 900);
     const scene = clean(String(input?.scene ?? ""), 700);
     const pose = clean(String(input?.pose ?? ""), 300);
+    const face = clean(String(input?.face ?? ""), 320);
     const coord = clean(String(input?.coord ?? ""), 320);
     const accessory = clean(String(input?.accessory ?? ""), 320);
     const gear = clean(String(input?.gear ?? ""), 320);
     const referenceUrl = clean(String(input?.referenceUrl ?? ""), 800);
-    return { cards, mode, negative, style, detail, redraw, previousUrl, clientId, brief, scene, pose, coord, accessory, gear, referenceUrl };
+    return { cards, mode, negative, style, detail, redraw, previousUrl, clientId, brief, scene, pose, face, coord, accessory, gear, referenceUrl };
   })
   .handler(async ({ data, context }) => runDraw(context.userId, data));
 
@@ -2268,6 +2354,7 @@ export async function runDraw(
     brief: string;
     scene: string;
     pose: string;
+    face: string;
     coord: string;
     accessory: string;
     gear: string;
@@ -2287,6 +2374,7 @@ export async function runDraw(
         rejectPortraitText("style", data.brief),
         rejectPortraitText("style", data.scene),
         rejectPortraitText("style", data.pose),
+        rejectPortraitText("style", data.face),
         rejectPortraitText("style", data.coord),
         rejectPortraitText("style", data.accessory),
         rejectPortraitText("style", data.gear),
@@ -2341,6 +2429,8 @@ export async function runDraw(
       }
       if (!brief || !scene) return { ok: false as const, error: "文章が空でした。もう一度作ってください。" };
       const pose = data.pose ? stripUnsafeBrief(stripBriefChrome(data.pose)) : "";
+      const keepFace = (data.redraw === "same" || data.redraw === "motifs") && data.face ? data.face : "";
+      const face = keepFace || (await buildFace(apiKey, data.cards, brief, scene, data.redraw === "shift" ? data.face : "", note));
       const referenceUrl = data.redraw === "same" || !allowedImageHost(data.referenceUrl) ? "" : data.referenceUrl;
       negative = unbanAsked(data.cards, negative);
       prompt = promptFor(
@@ -2358,6 +2448,7 @@ export async function runDraw(
         data.redraw !== "same",
         redrawing,
         Boolean(data.redraw),
+        face,
         {
           coord: data.coord,
           accessory: data.accessory,
@@ -2447,6 +2538,7 @@ export async function runDraw(
         prompt,
         brief,
         scene,
+        face,
         choice: freshDraw
           ? editUrl
             ? "元の絵を参考にできなかったので、新しく描きました。"
@@ -2471,6 +2563,7 @@ export function parseJob(kind: unknown, input: {
   previous?: string;
   scene?: string;
   pose?: string;
+  face?: string;
   mode?: string;
   negative?: string;
   style?: string;
@@ -2567,6 +2660,7 @@ export function parseJob(kind: unknown, input: {
         brief: clean(String(input?.brief ?? ""), 900),
         scene: clean(String(input?.scene ?? ""), 700),
         pose: clean(String(input?.pose ?? ""), 300),
+        face: clean(String(input?.face ?? ""), 320),
         coord: clean(String(input?.coord ?? ""), 320),
         accessory: clean(String(input?.accessory ?? ""), 320),
         gear: clean(String(input?.gear ?? ""), 320),

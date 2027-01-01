@@ -1010,6 +1010,7 @@ function Portrait() {
   const [scene, setScene] = useState<string | null>(null);
   const [pose, setPose] = useState<string | null>(null);
   const [poseSkipped, setPoseSkipped] = useState(false);
+  const [face, setFace] = useState("");
   const [coordOn, setCoordOn] = useState(false);
   const [accessoryOn, setAccessoryOn] = useState(false);
   const [gearOn, setGearOn] = useState(false);
@@ -1075,6 +1076,7 @@ function Portrait() {
         setScene(null);
         setPose(null);
         setPoseSkipped(false);
+        setFace("");
         setCoord(null);
         setAccessory(null);
         setGear(null);
@@ -1255,6 +1257,7 @@ function Portrait() {
       setScene(null);
       setPose(null);
       setPoseSkipped(false);
+      setFace("");
       setCoord(null);
       setAccessory(null);
       setGear(null);
@@ -1491,6 +1494,7 @@ function Portrait() {
         url?: string;
         prompt?: string;
         negative?: string;
+        face?: string;
       }>("draw", {
         cards: source.cards,
         mode: source.mode,
@@ -1503,6 +1507,7 @@ function Portrait() {
         brief,
         scene,
         pose: poseSkipped ? "" : (pose ?? ""),
+        face,
         coord: coordOn ? (coord ?? "") : "",
         accessory: accessoryOn ? (accessory ?? "") : "",
         gear: gearOn ? (gear ?? "") : "",
@@ -1523,6 +1528,7 @@ function Portrait() {
         await gachaOpen("image", "image");
         setUrl(res.url ?? null);
         setPrompt(res.prompt ?? null);
+        if (res.face) setFace(res.face);
         setDrawn(source);
         setDrawnBrief(brief);
         setCaption(postText(source.cards.map((c) => c.name), brief));
