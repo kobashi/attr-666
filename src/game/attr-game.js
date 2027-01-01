@@ -1866,6 +1866,7 @@ function stopChargeNodes(){
       nodes.amp.gain.setValueAtTime(0.02, t);
       nodes.amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
     }
+    try { if (nodes.proc){ nodes.proc.onaudioprocess = null; nodes.proc.disconnect(); } } catch (e) {}
     [nodes.osc, nodes.src].concat(nodes.extra || []).forEach(function(osc){
       if (!osc || !osc.stop) return;
       try { osc.stop(t + 0.2); } catch (err) {}
@@ -1949,13 +1950,7 @@ function grooveBuffer(ctx, image){
     d[p] *= gain;
     right[p] = d[p];
   }
-  var back = ctx.createBuffer(2, n, sr);
-  for (var c = 0; c < 2; c++){
-    var from = buf.getChannelData(c);
-    var to = back.getChannelData(c);
-    for (var i = 0; i < n; i++) to[i] = from[n - 1 - i];
-  }
-  return { buffer: buf, back: back, bar: bar, dur: buf.duration };
+  return { buffer: buf, bar: bar, dur: buf.duration };
 }
 function playCharge(image){
   stopChargeNodes();
@@ -1963,89 +1958,79 @@ function playCharge(image){
   whenRunning(function(ctx){
     if (!chargeWanted) return;
     var groove = grooveBuffer(ctx, image);
+    var dataL = groove.buffer.getChannelData(0);
+    var dataR = groove.buffer.getChannelData(1);
+    var n = dataL.length;
+    var sr = ctx.sampleRate;
     var master = ctx.createGain();
     master.gain.setValueAtTime(0.5, ctx.currentTime);
     master.connect(ctx.destination);
-    var src = ctx.createBufferSource();
-    src.buffer = groove.buffer;
-    src.loop = true;
-    src.playbackRate.value = 1;
-    src.connect(master);
-    src.start();
+    var pos = 0;
     var rate = 1;
     var motor = 1;
-    var angle = 0;
-    var pos = 0;
     var scratching = false;
     var tracking = false;
     var held = false;
-    var shortLoop = false;
-    var playDir = 1;
+    var shot = null;
     var holdTimer = 0;
-    var lastNow = performance.now();
-    var nodes = { osc: null, src: src, amp: master, ctx: ctx, extra: [], raf: 0, unbind: null };
+    var proc = ctx.createScriptProcessor(1024, 0, 2);
+    var nodes = { osc: null, src: null, proc: proc, amp: master, ctx: ctx, extra: [], raf: 0, unbind: null };
     chargeNodes = nodes;
-    function loopLen(){
-      return shortLoop ? groove.dur / 4 : groove.dur;
+    function norm(p){
+      return ((p % n) + n) % n;
     }
-    function startAt(forwardPos, direction){
-      var prev = src;
-      var len = loopLen();
-      var fp = ((forwardPos % len) + len) % len;
-      var next = ctx.createBufferSource();
-      var loopStart = 0;
-      var loopEnd = len;
-      var offset = fp;
-      if (direction < 0){
-        loopStart = shortLoop ? groove.dur - len : 0;
-        loopEnd = groove.dur;
-        offset = groove.dur - fp;
+    proc.onaudioprocess = function(e){
+      if (!chargeWanted || chargeNodes !== nodes) return;
+      var L = e.outputBuffer.getChannelData(0);
+      var R = e.outputBuffer.getChannelData(1);
+      var follow = motor === 0 ? 8 : 2.2;
+      var ease = 1 - Math.exp(-follow / sr);
+      var count = L.length;
+      for (var i = 0; i < count; i++){
+        if (!scratching) rate += (motor - rate) * ease;
+        var step = Math.max(-3.2, Math.min(3.2, rate));
+        var span = shot ? shot.span : 0;
+        if (shot && !scratching){
+          if (step >= 0 && pos >= shot.from + span){
+            shot.laps += 1;
+            if (shot.laps >= 2) shot = null;
+            else pos = shot.from;
+          } else if (step < 0 && pos < shot.from){
+            shot.laps += 1;
+            if (shot.laps >= 2) shot = null;
+            else pos = shot.from + span - 1;
+          }
+        }
+        var hear = Math.abs(step) < 0.035 ? 0 : 1;
+        var p = norm(pos);
+        var i0 = Math.floor(p) % n;
+        var i1 = (i0 + 1) % n;
+        var frac = p - Math.floor(p);
+        L[i] = (dataL[i0] * (1 - frac) + dataL[i1] * frac) * hear;
+        R[i] = (dataR[i0] * (1 - frac) + dataR[i1] * frac) * hear;
+        pos += step;
       }
-      offset = Math.max(loopStart, Math.min(offset, loopEnd - 0.02));
-      next.buffer = direction < 0 ? groove.back : groove.buffer;
-      next.loop = true;
-      next.loopStart = loopStart;
-      next.loopEnd = loopEnd;
-      next.playbackRate.value = 1;
-      next.connect(master);
-      try { next.start(ctx.currentTime, offset); } catch (err) { return; }
-      src = next;
-      nodes.src = next;
-      playDir = direction;
-      pos = fp;
-      try { prev.stop(); } catch (err) {}
-    }
+    };
+    proc.connect(master);
     function spin(){
       if (!chargeWanted || chargeNodes !== nodes) return;
-      var now = performance.now();
-      var dt = Math.min(0.05, (now - lastNow) / 1000);
-      lastNow = now;
-      if (!scratching){
-        var follow = motor === 0 ? 8 : 2.2;
-        rate += (motor - rate) * (1 - Math.exp(-dt * follow));
-      }
-      var shaped = Math.max(-3.2, Math.min(3.2, rate));
-      if (!scratching) angle += shaped * (Math.PI * 2) / groove.bar * dt;
-      var len = loopLen();
-      pos += shaped * dt;
-      pos = ((pos % len) + len) % len;
-      var wantDir = playDir;
-      if (shaped < -0.08) wantDir = -1;
-      else if (shaped > 0.08) wantDir = 1;
-      if (wantDir !== playDir) startAt(pos, wantDir);
-      var audible = Math.abs(shaped) < 0.04 ? 0 : 0.5;
-      try {
-        src.playbackRate.setValueAtTime(Math.max(0.02, Math.abs(shaped)), ctx.currentTime);
-        master.gain.setTargetAtTime(audible, ctx.currentTime, 0.03);
-      } catch (err) {}
-      var deg = angle * 180 / Math.PI;
       var seal = document.querySelector(".gachaVeil .seal");
       if (seal){
+        var deg = norm(pos) / n * 360;
         seal.querySelectorAll(".platter, .sealRing, .sparks").forEach(function(el){
           el.style.transform = "rotate(" + deg + "deg)";
         });
+        seal.classList.toggle("short", !!shot);
       }
       nodes.raf = requestAnimationFrame(spin);
+    }
+    function fireShot(){
+      var beat = n / 4;
+      var from = Math.floor(norm(pos) / beat) * beat;
+      pos = from;
+      shot = { from: from, span: beat, laps: 0 };
+      motor = 1;
+      rate = 1;
     }
     function bind(){
       var seal = document.querySelector(".gachaVeil .seal");
@@ -2079,6 +2064,7 @@ function playCharge(image){
           if (!tracking || moved >= 0.18) return;
           held = true;
           scratching = false;
+          shot = null;
           motor = 0;
         }, 460);
         try { seal.setPointerCapture(e.pointerId); } catch (err) {}
@@ -2093,8 +2079,8 @@ function playCharge(image){
         if (moved >= 0.18){
           scratching = true;
           clearTimeout(holdTimer);
-          rate = d / dt / (Math.PI * 2) * groove.bar;
-          angle += d;
+          shot = null;
+          rate = d / dt / (Math.PI * 2) * (n / sr);
         }
         lastA = a;
         lastT = now;
@@ -2109,11 +2095,7 @@ function playCharge(image){
           return;
         }
         if (moved < 0.18){
-          shortLoop = !shortLoop;
-          seal.classList.toggle("short", shortLoop);
-          if (motor === 0) motor = 1;
-          pos = pos % loopLen();
-          startAt(pos, 1);
+          fireShot();
           return;
         }
         motor = 1;
