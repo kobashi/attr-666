@@ -249,7 +249,9 @@ function blip(ctx: AudioContext, length: number, fold: number, aim: number, trav
   amp.gain.exponentialRampToValueAtTime(0.5, t + 0.004);
   amp.gain.exponentialRampToValueAtTime(0.0001, t + sustain);
   lfo.type = "sine";
-  lfo.frequency.setValueAtTime(4.2 + fold * 2.2, t);
+  const fast = 4.2 + fold * 2.2;
+  const span = Math.min(1, Math.max(0, (sustain - 0.28) / (2.8 - 0.28)));
+  lfo.frequency.setValueAtTime(fast + (0.5 - fast) * span, t);
   depth.gain.setValueAtTime(period * aim * 0.16, t);
   src.connect(delay);
   src.connect(pick);
