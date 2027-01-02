@@ -15,6 +15,7 @@ export const STIR = {
   weight: 0.2, // 比重の差。0で沈まず、大きいほど金が速く沈む
 };
 
+const EAR_SPAN = STIR.finger * 2.2;
 const MAX = 12;
 const LIFT = 64; // 比重の流れを解く格子
 
@@ -436,10 +437,35 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     };
   };
   const surface = canvas.parentElement ?? canvas;
+  const veil = document.createElement("canvas");
+  veil.className = "manaEar";
+  veil.setAttribute("aria-hidden", "true");
+  surface.appendChild(veil);
+  const ink = veil.getContext("2d");
+  let see = false;
+  let ghost: { x: number; y: number }[] = [];
+  let hold: { id: number; x: number; y: number; moved: number; toggled: boolean; timer: number } | null = null;
   const down = (e: PointerEvent) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
     if (e.cancelable) e.preventDefault();
     const p = at(e);
     fingers.set(e.pointerId, { ...p, path: [], trail: [p], vx: 0, vy: 0, since: 0 });
+    ghost = [];
+    if (hold) clearTimeout(hold.timer);
+    hold = {
+      id: e.pointerId,
+      x: p.x,
+      y: p.y,
+      moved: 0,
+      toggled: false,
+      timer: window.setTimeout(() => {
+        if (!hold || hold.id !== e.pointerId || hold.moved > 0.05) return;
+        see = !see;
+        hold.toggled = true;
+        surface.classList.toggle("ear", see);
+        if (!see) ghost = [];
+      }, 520),
+    };
     wakeSound();
     try {
       surface.setPointerCapture(e.pointerId);
@@ -452,6 +478,10 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (!finger) return;
     if (e.cancelable) e.preventDefault();
     const p = at(e);
+    if (hold && hold.id === e.pointerId) {
+      hold.moved = Math.max(hold.moved, Math.hypot(p.x - hold.x, p.y - hold.y));
+      if (hold.moved > 0.05) clearTimeout(hold.timer);
+    }
     finger.path.push(p);
     const last = finger.trail[finger.trail.length - 1];
     if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 0.006) {
@@ -467,7 +497,14 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     const last = trail[trail.length - 1];
     if (end && (!last || Math.hypot(end.x - last.x, end.y - last.y) > 0.004)) trail.push(end);
     const drawn = trail.length ? trail : [{ x: finger.x, y: finger.y }];
+    const skip = hold?.id === e.pointerId && hold.toggled && trailLength(drawn) < 0.05;
+    if (hold?.id === e.pointerId) {
+      clearTimeout(hold.timer);
+      hold = null;
+    }
     fingers.delete(e.pointerId);
+    if (see) ghost = drawn;
+    if (skip) return;
     wakeSound();
     strike(resampleTrail(drawn, 48), trailLength(drawn));
   };
@@ -544,7 +581,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     gl!.uniform1f(probe.loc("uLevel"), level);
     gl!.uniform2fv(probe.loc("uPath[0]"), pathBuf);
     gl!.uniform1i(probe.loc("uCount"), n);
-    gl!.uniform1f(probe.loc("uRadius"), STIR.finger * 2.2);
+    gl!.uniform1f(probe.loc("uRadius"), EAR_SPAN);
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
     gl!.readPixels(0, 0, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, ear.pix);
     return true;
@@ -565,6 +602,66 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
       /* 読めなければ中間の形として鳴らす */
     }
     blip(sound.ctx, length, fold, aim, travel);
+  }
+
+  function paintEar(now: number) {
+    if (!ink) return;
+    const w = Math.max(2, canvas.clientWidth);
+    const h = Math.max(2, canvas.clientHeight);
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const bw = Math.round(w * ratio);
+    const bh = Math.round(h * ratio);
+    if (veil.width !== bw || veil.height !== bh) {
+      veil.width = bw;
+      veil.height = bh;
+    }
+    ink.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ink.clearRect(0, 0, w, h);
+    if (!see) return;
+    const trails: { x: number; y: number }[][] = [];
+    for (const finger of fingers.values()) if (finger.trail.length) trails.push(finger.trail);
+    if (!trails.length && ghost.length) trails.push(ghost);
+    const band = EAR_SPAN * 2 * Math.min(w, h);
+    const pulse = 0.62 + 0.38 * Math.sin(now / 280);
+    ink.save();
+    ink.beginPath();
+    ink.arc(w / 2, h / 2, Math.min(w, h) * 0.5, 0, Math.PI * 2);
+    ink.clip();
+    const top = (1 - Math.min(1, shown)) * h;
+    ink.beginPath();
+    ink.rect(0, top, w, h - top);
+    ink.clip();
+    ink.lineCap = "round";
+    ink.lineJoin = "round";
+    for (const pts of trails) {
+      const spot = () => {
+        const p = pts[0];
+        ink.beginPath();
+        ink.arc(p.x * w, (1 - p.y) * h, band / 2, 0, Math.PI * 2);
+        ink.fill();
+      };
+      const line = () => {
+        ink.beginPath();
+        pts.forEach((p, i) => {
+          const x = p.x * w;
+          const y = (1 - p.y) * h;
+          if (i === 0) ink.moveTo(x, y);
+          else ink.lineTo(x, y);
+        });
+        ink.stroke();
+      };
+      ink.fillStyle = `rgba(255, 236, 186, ${0.22 * pulse})`;
+      ink.strokeStyle = `rgba(255, 236, 186, ${0.22 * pulse})`;
+      ink.lineWidth = band;
+      if (pts.length < 2) spot();
+      else line();
+      if (pts.length > 1) {
+        ink.strokeStyle = `rgba(255, 250, 230, ${0.85 * pulse})`;
+        ink.lineWidth = Math.max(1.5, w * 0.012);
+        line();
+      }
+    }
+    ink.restore();
   }
 
   function tick(now: number) {
@@ -687,12 +784,16 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     } catch {
       /* 1フレーム失敗しても、次の指は受ける */
     }
+    paintEar(now);
   }
   frame = requestAnimationFrame(tick);
   canvas.dataset.mana = "stir";
 
   return () => {
     cancelAnimationFrame(frame);
+    if (hold) clearTimeout(hold.timer);
+    surface.classList.remove("ear");
+    veil.remove();
     closeEar(sound);
     surface.removeEventListener("pointerdown", down);
     surface.removeEventListener("pointermove", move);
