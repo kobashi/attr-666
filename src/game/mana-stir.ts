@@ -219,29 +219,28 @@ function closeEar(ear: Ear | null) {
 type Shape = { length: number; fold: number; aim: number; violet: number };
 
 function partVoice(shape: Shape, span: number) {
-  const period = 1 / (98 * 2 ** (shape.length * 2.15));
+  const period = 1 / (220 * 2 ** (shape.length * 1.45));
   const gold = 1 - shape.violet;
   const x = Math.min(1, Math.max(0, (gold - 0.5) * 1.7 + 0.5));
   const g = x * x * (3 - 2 * x);
   const v = 1 - g;
-  const toneEnd = 80 + g * 1700;
-  const center = 180 + g * 7000;
   const fast = 4.2 + shape.fold * 2.2;
+  const center = 1400 + g * 3800;
   return {
     period,
-    cut: Math.max(toneEnd * 1.35, 140 + g * (700 + shape.fold * 4600)),
+    cut: 1500 + g * (800 + shape.fold * 2600),
     center,
-    colorQ: 0.45 + v * v * 5.5,
+    colorQ: 0.7 + v * 0.8,
     colorRate: 0.5 + g * 6.2,
-    colorDepth: center * (0.1 + v * 0.55),
-    bodyHz: 130 + g * 3200,
-    bodyQ: 1.2 + g * 3.4,
-    bodyGain: 7 + v * 7,
+    colorDepth: center * (0.12 + v * 0.18),
+    bodyHz: 520 + g * 2000,
+    bodyQ: 0.9 + g * 2.2,
+    bodyGain: 5 + v * 3,
     bodyRate: 0.45 + v * 2.4,
-    bodyDepth: 4 + v * 8,
+    bodyDepth: 2 + v * 3,
     vibRate: fast + (0.5 - fast) * span,
     vibDepth: period * shape.aim * 0.16,
-    pick: 0.12 + g * 0.32 + shape.fold * 0.16,
+    pick: 0.26 + g * 0.2 + shape.fold * 0.12,
   };
 }
 
