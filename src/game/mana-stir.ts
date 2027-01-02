@@ -216,8 +216,8 @@ function blip(ctx: AudioContext, length: number, fold: number, aim: number, trav
   const t = ctx.currentTime;
   const freq = 98 * 2 ** (length * 2.15);
   const period = 1 / freq;
-  const u = travel <= 0.03 ? 0 : Math.min(1, Math.log(travel / 0.03) / Math.log(2.5 / 0.03));
-  const sustain = (0.14 + (2.8 - 0.14) * u) * (1 - fold * 0.12);
+  const u = travel <= 0.03 ? 0 : Math.min(1, Math.log(travel / 0.03) / Math.log(10 / 0.03));
+  const sustain = (0.28 + (2.8 - 0.28) * u) * (1 - fold * 0.12);
   const burst = Math.max(8, Math.floor(ctx.sampleRate * period));
   const buf = ctx.createBuffer(1, burst, ctx.sampleRate);
   const data = buf.getChannelData(0);
