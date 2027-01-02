@@ -139,8 +139,9 @@ void main(){
   o = vec4(col, smoothstep(.5,.5-2.*px,R));
 }`;
 
-// 指の軌道に沿って境界を見る。色の重心は使わない。
-// r: 長さ  g: 折れ  b: 法線の向き
+// 軌道の帯で、境界と、その中の色の割合を取る。
+// 1行目 r: 長さ  g: 折れ  b: 法線の向き
+// 2行目 r: 紫の割合（0が金、1が紫）
 const PROBE = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
@@ -154,7 +155,7 @@ vec2 grad(vec2 p){
   );
 }
 void main(){
-  float len = 0., fold = 0.;
+  float len = 0., fold = 0., ink = 0., seen = 0.;
   vec2 dir = vec2(0.);
   vec2 prevN = vec2(1., 0.);
   float prevOn = 0.;
@@ -173,6 +174,8 @@ void main(){
       float s = (float(k) - 4.) / 4. * uRadius;
       vec2 q = p + nrm * s;
       if(q.y > uLevel || length(q - 0.5) > 0.49) continue;
+      ink += texture(uTex, q).r;
+      seen += 1.;
       vec2 g = grad(q);
       float on = smoothstep(.05, .22, length(g));
       if(on > best){ best = on; bestG = g; }
@@ -193,7 +196,8 @@ void main(){
   float length01 = clamp(len / max(float(count) * .65, 1.), 0., 1.);
   float fold01 = clamp(fold / max(len, 1.) * 3.2, 0., 1.);
   float aim = atan(dir.y, dir.x) / 6.2831853 + .5;
-  o = vec4(length01, fold01, aim, 1.);
+  float violet = seen > 0. ? ink / seen : .5;
+  o = gl_FragCoord.y < 1. ? vec4(length01, fold01, aim, 1.) : vec4(violet, 0., 0., 1.);
 }`;
 
 type Ear = { ctx: AudioContext };
@@ -212,7 +216,7 @@ function closeEar(ear: Ear | null) {
   ear?.ctx.close().catch(() => {});
 }
 
-function blip(ctx: AudioContext, length: number, fold: number, aim: number, travel: number) {
+function blip(ctx: AudioContext, length: number, fold: number, aim: number, travel: number, violet: number) {
   const t = ctx.currentTime;
   const freq = 98 * 2 ** (length * 2.15);
   const period = 1 / freq;
@@ -233,6 +237,14 @@ function blip(ctx: AudioContext, length: number, fold: number, aim: number, trav
   const amp = ctx.createGain();
   const lfo = ctx.createOscillator();
   const depth = ctx.createGain();
+  const color = ctx.createBiquadFilter();
+  const colorLfo = ctx.createOscillator();
+  const colorDepth = ctx.createGain();
+  const body = ctx.createBiquadFilter();
+  const bodyLfo = ctx.createOscillator();
+  const bodyDepth = ctx.createGain();
+  const gold = 1 - violet;
+  const center = 640 + gold * 2200;
   const loop = Math.min(0.972, 0.86 + u * 0.11);
   src.buffer = buf;
   delay.delayTime.setValueAtTime(period, t);
@@ -253,20 +265,43 @@ function blip(ctx: AudioContext, length: number, fold: number, aim: number, trav
   const span = Math.min(1, Math.max(0, (sustain - 0.28) / (2.8 - 0.28)));
   lfo.frequency.setValueAtTime(fast + (0.5 - fast) * span, t);
   depth.gain.setValueAtTime(period * aim * 0.16, t);
+  color.type = "lowpass";
+  color.Q.value = 0.7;
+  color.frequency.setValueAtTime(center, t);
+  colorLfo.type = "sine";
+  colorLfo.frequency.setValueAtTime(0.5 + gold * 5.2, t);
+  colorDepth.gain.setValueAtTime(center * (0.22 + violet * 0.28), t);
+  body.type = "peaking";
+  body.frequency.setValueAtTime(160 + violet * 740, t);
+  body.Q.value = 0.9;
+  body.gain.setValueAtTime((violet - 0.5) * 4, t);
+  bodyLfo.type = "sine";
+  bodyLfo.frequency.setValueAtTime(0.5 + violet * 3.4, t);
+  bodyDepth.gain.setValueAtTime(1.2 + violet * 5, t);
   src.connect(delay);
   src.connect(pick);
   delay.connect(tone);
   tone.connect(fb);
   fb.connect(delay);
-  delay.connect(amp);
-  pick.connect(amp);
+  delay.connect(color);
+  pick.connect(color);
+  color.connect(body);
+  body.connect(amp);
   amp.connect(ctx.destination);
   lfo.connect(depth);
   depth.connect(delay.delayTime);
+  colorLfo.connect(colorDepth);
+  colorDepth.connect(color.frequency);
+  bodyLfo.connect(bodyDepth);
+  bodyDepth.connect(body.gain);
   src.start(t);
   lfo.start(t);
+  colorLfo.start(t);
+  bodyLfo.start(t);
   src.stop(t + period * 3);
   lfo.stop(t + sustain + 0.05);
+  colorLfo.stop(t + sustain + 0.05);
+  bodyLfo.stop(t + sustain + 0.05);
 }
 
 function openGl(canvas: HTMLCanvasElement) {
@@ -419,11 +454,11 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     ? (() => {
         const t = gl.createTexture()!;
         gl.bindTexture(gl.TEXTURE_2D, t);
-        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 2);
         const f = gl.createFramebuffer()!;
         gl.bindFramebuffer(gl.FRAMEBUFFER, f);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-        return { t, f, pix: new Uint8Array(4) };
+        return { t, f, pix: new Uint8Array(8) };
       })()
     : null;
   let read = 0,
@@ -576,7 +611,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     }
     gl!.useProgram(probe.prog);
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, ear.f);
-    gl!.viewport(0, 0, 1, 1);
+    gl!.viewport(0, 0, 1, 2);
     gl!.activeTexture(gl!.TEXTURE0);
     gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
     gl!.uniform1i(probe.loc("uTex"), 0);
@@ -585,7 +620,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     gl!.uniform1i(probe.loc("uCount"), n);
     gl!.uniform1f(probe.loc("uRadius"), EAR_SPAN);
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
-    gl!.readPixels(0, 0, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, ear.pix);
+    gl!.readPixels(0, 0, 1, 2, gl!.RGBA, gl!.UNSIGNED_BYTE, ear.pix);
     return true;
   }
 
@@ -593,17 +628,19 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (!sound) return;
     let length = 0.4,
       fold = 0.35,
-      aim = 0.5;
+      aim = 0.5,
+      violet = 0.5;
     try {
       if (sampleShape(shown, pts) && ear && ear.pix[3] > 0) {
         length = ear.pix[0] / 255;
         fold = ear.pix[1] / 255;
         aim = ear.pix[2] / 255;
+        violet = ear.pix[4] / 255;
       }
     } catch {
       /* 読めなければ中間の形として鳴らす */
     }
-    blip(sound.ctx, length, fold, aim, travel);
+    blip(sound.ctx, length, fold, aim, travel, violet);
   }
 
   function paintEar(now: number) {
