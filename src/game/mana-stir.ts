@@ -224,7 +224,7 @@ function partVoice(shape: Shape, span: number) {
   const x = Math.min(1, Math.max(0, (gold - 0.5) * 1.7 + 0.5));
   const g = x * x * (3 - 2 * x);
   const v = 1 - g;
-  const fast = 4.2 + shape.fold * 2.2;
+  const fast = 14 + shape.fold * 4;
   const center = 1400 + g * 3800;
   return {
     period,
@@ -248,6 +248,10 @@ function glide(param: AudioParam, values: number[], t: number, sustain: number) 
   param.setValueAtTime(values[0], t);
   param.linearRampToValueAtTime(values[1], t + sustain * 0.5);
   param.linearRampToValueAtTime(values[2], t + sustain);
+}
+
+function glideBack(param: AudioParam, values: number[], t: number, sustain: number) {
+  glide(param, [values[2], values[1], values[0]], t, sustain);
 }
 
 function blip(ctx: AudioContext, parts: Shape[], travel: number) {
@@ -299,17 +303,17 @@ function blip(ctx: AudioContext, parts: Shape[], travel: number) {
   amp.gain.setValueAtTime(0.0001, t);
   amp.gain.exponentialRampToValueAtTime(0.5, t + 0.004);
   amp.gain.exponentialRampToValueAtTime(0.0001, t + sustain);
-  glide(lfo.frequency, at((voice) => voice.vibRate), t, sustain);
-  glide(depth.gain, at((voice) => voice.vibDepth), t, sustain);
+  glideBack(lfo.frequency, at((voice) => voice.vibRate), t, sustain);
+  glideBack(depth.gain, at((voice) => voice.vibDepth), t, sustain);
   glide(color.frequency, at((voice) => voice.center), t, sustain);
   glide(color.Q, at((voice) => voice.colorQ), t, sustain);
-  glide(colorLfo.frequency, at((voice) => voice.colorRate), t, sustain);
-  glide(colorDepth.gain, at((voice) => voice.colorDepth), t, sustain);
+  glideBack(colorLfo.frequency, at((voice) => voice.colorRate), t, sustain);
+  glideBack(colorDepth.gain, at((voice) => voice.colorDepth), t, sustain);
   glide(body.frequency, at((voice) => voice.bodyHz), t, sustain);
   glide(body.Q, at((voice) => voice.bodyQ), t, sustain);
   glide(body.gain, at((voice) => voice.bodyGain), t, sustain);
-  glide(bodyLfo.frequency, at((voice) => voice.bodyRate), t, sustain);
-  glide(bodyDepth.gain, at((voice) => voice.bodyDepth), t, sustain);
+  glideBack(bodyLfo.frequency, at((voice) => voice.bodyRate), t, sustain);
+  glideBack(bodyDepth.gain, at((voice) => voice.bodyDepth), t, sustain);
   src.connect(delay);
   src.connect(pick);
   delay.connect(tone);
