@@ -216,18 +216,55 @@ function closeEar(ear: Ear | null) {
   ear?.ctx.close().catch(() => {});
 }
 
-function blip(ctx: AudioContext, length: number, fold: number, aim: number, travel: number, violet: number) {
+type Shape = { length: number; fold: number; aim: number; violet: number };
+
+function partVoice(shape: Shape, span: number) {
+  const period = 1 / (98 * 2 ** (shape.length * 2.15));
+  const gold = 1 - shape.violet;
+  const x = Math.min(1, Math.max(0, (gold - 0.5) * 1.7 + 0.5));
+  const g = x * x * (3 - 2 * x);
+  const v = 1 - g;
+  const toneEnd = 80 + g * 1700;
+  const center = 180 + g * 7000;
+  const fast = 4.2 + shape.fold * 2.2;
+  return {
+    period,
+    cut: Math.max(toneEnd * 1.35, 140 + g * (700 + shape.fold * 4600)),
+    center,
+    colorQ: 0.45 + v * v * 5.5,
+    colorRate: 0.5 + g * 6.2,
+    colorDepth: center * (0.1 + v * 0.55),
+    bodyHz: 130 + g * 3200,
+    bodyQ: 1.2 + g * 3.4,
+    bodyGain: 7 + v * 7,
+    bodyRate: 0.45 + v * 2.4,
+    bodyDepth: 4 + v * 8,
+    vibRate: fast + (0.5 - fast) * span,
+    vibDepth: period * shape.aim * 0.16,
+    pick: 0.12 + g * 0.32 + shape.fold * 0.16,
+  };
+}
+
+function glide(param: AudioParam, values: number[], t: number, sustain: number) {
+  param.setValueAtTime(values[0], t);
+  param.linearRampToValueAtTime(values[1], t + sustain * 0.5);
+  param.linearRampToValueAtTime(values[2], t + sustain);
+}
+
+function blip(ctx: AudioContext, parts: Shape[], travel: number) {
   const t = ctx.currentTime;
-  const freq = 98 * 2 ** (length * 2.15);
-  const period = 1 / freq;
+  const fold = (parts[0].fold + parts[1].fold + parts[2].fold) / 3;
   const u = travel <= 0.03 ? 0 : Math.min(1, Math.log(travel / 0.03) / Math.log(10 / 0.03));
   const sustain = (0.28 + (2.8 - 0.28) * u) * (1 - fold * 0.12);
+  const span = Math.min(1, Math.max(0, (sustain - 0.28) / (2.8 - 0.28)));
+  const voices = parts.map((shape) => partVoice(shape, span));
+  const period = voices[0].period;
   const burst = Math.max(8, Math.floor(ctx.sampleRate * period));
   const buf = ctx.createBuffer(1, burst, ctx.sampleRate);
   const data = buf.getChannelData(0);
   for (let i = 0; i < burst; i++) {
-    const u = i / burst;
-    data[i] = (Math.random() * 2 - 1) * (1 - u * 0.35) * (0.7 + fold * 0.5);
+    const along = i / burst;
+    data[i] = (Math.random() * 2 - 1) * (1 - along * 0.35) * (0.7 + parts[0].fold * 0.5);
   }
   const src = ctx.createBufferSource();
   const delay = ctx.createDelay(0.05);
@@ -243,48 +280,37 @@ function blip(ctx: AudioContext, length: number, fold: number, aim: number, trav
   const body = ctx.createBiquadFilter();
   const bodyLfo = ctx.createOscillator();
   const bodyDepth = ctx.createGain();
-  const gold = 1 - violet;
-  const g = (() => {
-    const x = Math.min(1, Math.max(0, (gold - 0.5) * 1.7 + 0.5));
-    return x * x * (3 - 2 * x);
-  })();
-  const v = 1 - g;
-  const toneEnd = 80 + g * 1700;
-  const toneStart = Math.max(toneEnd * 1.35, 140 + g * (700 + fold * 4600));
-  const center = 180 + g * 7000;
   const loop = Math.min(0.972, 0.86 + u * 0.11);
+  const at = (pickOne: (voice: ReturnType<typeof partVoice>) => number) => voices.map(pickOne);
   src.buffer = buf;
-  delay.delayTime.setValueAtTime(period, t);
   tone.type = "lowpass";
   tone.Q.value = 0.4;
-  tone.frequency.setValueAtTime(toneStart, t);
-  tone.frequency.exponentialRampToValueAtTime(toneEnd, t + sustain);
+  color.type = "lowpass";
+  body.type = "peaking";
+  lfo.type = "sine";
+  colorLfo.type = "sine";
+  bodyLfo.type = "sine";
+  glide(delay.delayTime, at((voice) => voice.period), t, sustain);
+  glide(tone.frequency, at((voice) => voice.cut), t, sustain);
   fb.gain.setValueAtTime(loop, t);
   fb.gain.setValueAtTime(loop, t + sustain * 0.62);
   fb.gain.exponentialRampToValueAtTime(0.001, t + sustain);
-  pick.gain.setValueAtTime(0.12 + g * 0.32 + fold * 0.16, t);
+  pick.gain.setValueAtTime(voices[0].pick, t);
   pick.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
   amp.gain.setValueAtTime(0.0001, t);
   amp.gain.exponentialRampToValueAtTime(0.5, t + 0.004);
   amp.gain.exponentialRampToValueAtTime(0.0001, t + sustain);
-  lfo.type = "sine";
-  const fast = 4.2 + fold * 2.2;
-  const span = Math.min(1, Math.max(0, (sustain - 0.28) / (2.8 - 0.28)));
-  lfo.frequency.setValueAtTime(fast + (0.5 - fast) * span, t);
-  depth.gain.setValueAtTime(period * aim * 0.16, t);
-  color.type = "lowpass";
-  color.Q.value = 0.45 + v * v * 5.5;
-  color.frequency.setValueAtTime(center, t);
-  colorLfo.type = "sine";
-  colorLfo.frequency.setValueAtTime(0.5 + g * 6.2, t);
-  colorDepth.gain.setValueAtTime(center * (0.1 + v * 0.55), t);
-  body.type = "peaking";
-  body.frequency.setValueAtTime(130 + g * 3200, t);
-  body.Q.value = 1.2 + g * 3.4;
-  body.gain.setValueAtTime(7 + v * 7, t);
-  bodyLfo.type = "sine";
-  bodyLfo.frequency.setValueAtTime(0.45 + v * 2.4, t);
-  bodyDepth.gain.setValueAtTime(4 + v * 8, t);
+  glide(lfo.frequency, at((voice) => voice.vibRate), t, sustain);
+  glide(depth.gain, at((voice) => voice.vibDepth), t, sustain);
+  glide(color.frequency, at((voice) => voice.center), t, sustain);
+  glide(color.Q, at((voice) => voice.colorQ), t, sustain);
+  glide(colorLfo.frequency, at((voice) => voice.colorRate), t, sustain);
+  glide(colorDepth.gain, at((voice) => voice.colorDepth), t, sustain);
+  glide(body.frequency, at((voice) => voice.bodyHz), t, sustain);
+  glide(body.Q, at((voice) => voice.bodyQ), t, sustain);
+  glide(body.gain, at((voice) => voice.bodyGain), t, sustain);
+  glide(bodyLfo.frequency, at((voice) => voice.bodyRate), t, sustain);
+  glide(bodyDepth.gain, at((voice) => voice.bodyDepth), t, sustain);
   src.connect(delay);
   src.connect(pick);
   delay.connect(tone);
@@ -633,21 +659,24 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
 
   function strike(pts: { x: number; y: number }[], travel: number) {
     if (!sound) return;
-    let length = 0.4,
-      fold = 0.35,
-      aim = 0.5,
-      violet = 0.5;
-    try {
-      if (sampleShape(shown, pts) && ear && ear.pix[3] > 0) {
-        length = ear.pix[0] / 255;
-        fold = ear.pix[1] / 255;
-        aim = ear.pix[2] / 255;
-        violet = ear.pix[4] / 255;
+    const fallback: Shape = { length: 0.4, fold: 0.35, aim: 0.5, violet: 0.5 };
+    const n = pts.length;
+    const cuts =
+      n < 6
+        ? [pts, pts, pts]
+        : [pts.slice(0, Math.floor(n / 3)), pts.slice(Math.floor(n / 3), Math.floor((2 * n) / 3)), pts.slice(Math.floor((2 * n) / 3))];
+    const parts = cuts.map((cut) => {
+      try {
+        const piece = cut.length >= 2 ? cut : [cut[0] ?? pts[0] ?? { x: 0.5, y: 0.5 }, cut[0] ?? pts[0] ?? { x: 0.5, y: 0.5 }];
+        if (sampleShape(shown, piece) && ear && ear.pix[3] > 0) {
+          return { length: ear.pix[0] / 255, fold: ear.pix[1] / 255, aim: ear.pix[2] / 255, violet: ear.pix[4] / 255 };
+        }
+      } catch {
+        /* 読めなければ中間の形として鳴らす */
       }
-    } catch {
-      /* 読めなければ中間の形として鳴らす */
-    }
-    blip(sound.ctx, length, fold, aim, travel, violet);
+      return fallback;
+    });
+    blip(sound.ctx, parts, travel);
   }
 
   function paintEar(now: number) {
