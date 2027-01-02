@@ -4,6 +4,8 @@
  * 色は phase（0=金, 1=紫）一枚だけで持ち、毎フレーム境界を立て直す。
  * 比重の差も色を直接いじらず、流れにする。金が沈むと、押しのけられた紫が脇から上がる。
  */
+import { makeLiquidSound } from "./liquid-sound";
+
 type StirOptions = { isFull: () => boolean; levelOf: () => number };
 
 export const STIR = {
@@ -147,247 +149,41 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uTex; uniform float uLevel;
 uniform vec2 uPath[48]; uniform int uCount; uniform float uRadius;
-vec2 grad(vec2 p){
-  float h = 1.5 / 256.;
-  return vec2(
-    texture(uTex, p + vec2(h, 0.)).r - texture(uTex, p - vec2(h, 0.)).r,
-    texture(uTex, p + vec2(0., h)).r - texture(uTex, p - vec2(0., h)).r
-  );
-}
 void main(){
-  float len = 0., fold = 0., ink = 0., seen = 0.;
-  vec2 dir = vec2(0.);
-  vec2 prevN = vec2(1., 0.);
-  float prevOn = 0.;
+  float ink = 0., seen = 0.;
   int count = clamp(uCount, 1, 48);
   for(int i = 0; i < 48; i++){
     if(i >= count) break;
-    vec2 p = uPath[i];
-    vec2 prev = uPath[max(i - 1, 0)];
-    vec2 next = uPath[min(i + 1, count - 1)];
-    vec2 tang = next - prev;
-    float tl = length(tang);
-    vec2 nrm = tl > 1e-4 ? vec2(-tang.y, tang.x) / tl : vec2(0., 1.);
-    float best = 0.;
-    vec2 bestG = vec2(0.);
     for(int k = 0; k < 9; k++){
-      float s = (float(k) - 4.) / 4. * uRadius;
-      vec2 q = p + nrm * s;
+      float a = float(k) * .7853982;
+      vec2 q = uPath[i] + (k < 8 ? vec2(cos(a), sin(a)) * uRadius : vec2(0.));
       if(q.y > uLevel || length(q - 0.5) > 0.49) continue;
       ink += texture(uTex, q).r;
       seen += 1.;
-      vec2 g = grad(q);
-      float on = smoothstep(.05, .22, length(g));
-      if(on > best){ best = on; bestG = g; }
-    }
-    len += best;
-    if(best > .15 && prevOn > .15){
-      vec2 n = bestG / max(length(bestG), 1e-4);
-      fold += abs(prevN.x * n.y - prevN.y * n.x) * min(best, prevOn);
-    }
-    if(best > .15){
-      dir += bestG;
-      prevN = bestG / max(length(bestG), 1e-4);
-      prevOn = best;
-    }else{
-      prevOn = 0.;
     }
   }
-  float length01 = clamp(len / max(float(count) * .65, 1.), 0., 1.);
-  float fold01 = clamp(fold / max(len, 1.) * 3.2, 0., 1.);
-  float aim = atan(dir.y, dir.x) / 6.2831853 + .5;
-  float violet = seen > 0. ? ink / seen : .5;
-  o = gl_FragCoord.y < 1. ? vec4(length01, fold01, aim, 1.) : vec4(violet, 0., 0., 1.);
+  o = vec4(seen > 0. ? ink / seen : .5, 0., 0., 1.);
 }`;
 
-type Ear = { ctx: AudioContext };
+type Ear = { ctx: AudioContext; liquid: ReturnType<typeof makeLiquidSound> };
 
 function openEar(): Ear | null {
-  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
   try {
-    return { ctx: new Ctx() };
+    const ctx = new Ctx();
+    return { ctx, liquid: makeLiquidSound(ctx) };
   } catch {
     return null;
   }
 }
 
 function closeEar(ear: Ear | null) {
-  ear?.ctx.close().catch(() => {});
-}
-
-type Shape = { length: number; fold: number; aim: number; violet: number };
-
-const RATIO = [1, 1.01, 16 / 15, 5 / 4, 3 / 2, 2];
-const TWIN = [0.001, 0.045, 0.07, 0.075, 0.08, 0.05];
-const SPACE = [0.001, 0.045, 0.07, 0.1, 0.13, 0.16];
-const EARLY = [0.02, 0.024, 0.028, 0.032, 0.036, 0.04];
-
-function partVoice(shape: Shape, span: number) {
-  const period = 1 / (220 * 2 ** (shape.length * 1.45));
-  const gold = 1 - shape.violet;
-  const x = Math.min(1, Math.max(0, (gold - 0.5) * 1.7 + 0.5));
-  const g = x * x * (3 - 2 * x);
-  const v = 1 - g;
-  const fast = 14 + shape.fold * 4;
-  const center = 1400 + g * 3800;
-  const step = Math.max(0, Math.min(5, g < 0.5 ? Math.round(g * 4) : 3 + Math.round((g - 0.5) * 4)));
-  return {
-    period,
-    cut: 1500 + g * (800 + shape.fold * 2600),
-    center,
-    colorQ: 0.7 + v * 0.8,
-    colorRate: 0.5 + g * 6.2,
-    colorDepth: center * (0.03 + v * 0.02),
-    bodyHz: 520 + g * 2000,
-    bodyQ: 0.9 + g * 2.2,
-    bodyGain: 5 + v * 3,
-    bodyRate: 0.45 + v * 2.4,
-    bodyDepth: 0.4 + v * 0.5,
-    vibRate: fast + (0.5 - fast) * span,
-    vibDepth: period * shape.aim * 0.05,
-    pick: 0.26 + g * 0.2 + shape.fold * 0.12,
-    twinHz: (1 / period) * RATIO[step],
-    twinGain: TWIN[step],
-    space: SPACE[step],
-    early: EARLY[step],
-  };
-}
-
-function glide(param: AudioParam, values: number[], t: number, sustain: number) {
-  param.setValueAtTime(values[0], t);
-  param.linearRampToValueAtTime(values[1], t + sustain * 0.5);
-  param.linearRampToValueAtTime(values[2], t + sustain);
-}
-
-function hold(param: AudioParam, values: number[], t: number, sustain: number) {
-  param.setValueAtTime(values[0], t);
-  param.setValueAtTime(values[1], t + sustain * 0.5);
-  param.setValueAtTime(values[2], t + sustain);
-}
-
-function glideBack(param: AudioParam, values: number[], t: number, sustain: number) {
-  glide(param, [values[2], values[1], values[0]], t, sustain);
-}
-
-function blip(ctx: AudioContext, parts: Shape[], travel: number) {
-  const t = ctx.currentTime;
-  const fold = (parts[0].fold + parts[1].fold + parts[2].fold) / 3;
-  const u = travel <= 0.03 ? 0 : Math.min(1, Math.log(travel / 0.03) / Math.log(10 / 0.03));
-  const sustain = (0.28 + (2.8 - 0.28) * u) * (1 - fold * 0.12);
-  const span = Math.min(1, Math.max(0, (sustain - 0.28) / (2.8 - 0.28)));
-  const voices = parts.map((shape) => partVoice(shape, span));
-  const period = voices[0].period;
-  const burst = Math.max(8, Math.floor(ctx.sampleRate * period));
-  const buf = ctx.createBuffer(1, burst, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < burst; i++) {
-    const along = i / burst;
-    data[i] = (Math.random() * 2 - 1) * (1 - along * 0.35) * (0.7 + parts[0].fold * 0.5);
-  }
-  const src = ctx.createBufferSource();
-  const delay = ctx.createDelay(0.05);
-  const tone = ctx.createBiquadFilter();
-  const fb = ctx.createGain();
-  const pick = ctx.createGain();
-  const amp = ctx.createGain();
-  const lfo = ctx.createOscillator();
-  const depth = ctx.createGain();
-  const color = ctx.createBiquadFilter();
-  const colorLfo = ctx.createOscillator();
-  const colorDepth = ctx.createGain();
-  const body = ctx.createBiquadFilter();
-  const bodyLfo = ctx.createOscillator();
-  const bodyDepth = ctx.createGain();
-  const twin = ctx.createOscillator();
-  const twinGain = ctx.createGain();
-  const wet = ctx.createGain();
-  const early = ctx.createDelay(0.05);
-  const echo = ctx.createDelay(0.2);
-  const echoGain = ctx.createGain();
-  const late = ctx.createDelay(0.3);
-  const lateGain = ctx.createGain();
-  const air = ctx.createBiquadFilter();
-  const loop = Math.min(0.972, 0.86 + u * 0.11);
-  const at = (pickOne: (voice: ReturnType<typeof partVoice>) => number) => voices.map(pickOne);
-  src.buffer = buf;
-  tone.type = "lowpass";
-  tone.Q.value = 0.4;
-  color.type = "lowpass";
-  body.type = "peaking";
-  lfo.type = "sine";
-  colorLfo.type = "sine";
-  bodyLfo.type = "sine";
-  twin.type = "sine";
-  air.type = "highpass";
-  air.frequency.value = 480;
-  echo.delayTime.value = 0.12;
-  echoGain.gain.value = 0.4;
-  late.delayTime.value = 0.16;
-  lateGain.gain.value = 0.16;
-  hold(twin.frequency, at((voice) => voice.twinHz), t, sustain);
-  hold(twinGain.gain, at((voice) => voice.twinGain), t, sustain);
-  hold(wet.gain, at((voice) => voice.space), t, sustain);
-  hold(early.delayTime, at((voice) => voice.early), t, sustain);
-  glide(delay.delayTime, at((voice) => voice.period), t, sustain);
-  glide(tone.frequency, at((voice) => voice.cut), t, sustain);
-  fb.gain.setValueAtTime(loop, t);
-  fb.gain.setValueAtTime(loop, t + sustain * 0.62);
-  fb.gain.exponentialRampToValueAtTime(0.001, t + sustain);
-  pick.gain.setValueAtTime(voices[0].pick, t);
-  pick.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
-  amp.gain.setValueAtTime(0.0001, t);
-  amp.gain.exponentialRampToValueAtTime(0.5, t + 0.004);
-  amp.gain.exponentialRampToValueAtTime(0.0001, t + sustain);
-  glideBack(lfo.frequency, at((voice) => voice.vibRate), t, sustain);
-  glideBack(depth.gain, at((voice) => voice.vibDepth), t, sustain);
-  glide(color.frequency, at((voice) => voice.center), t, sustain);
-  glide(color.Q, at((voice) => voice.colorQ), t, sustain);
-  glideBack(colorLfo.frequency, at((voice) => voice.colorRate), t, sustain);
-  glideBack(colorDepth.gain, at((voice) => voice.colorDepth), t, sustain);
-  glide(body.frequency, at((voice) => voice.bodyHz), t, sustain);
-  glide(body.Q, at((voice) => voice.bodyQ), t, sustain);
-  glide(body.gain, at((voice) => voice.bodyGain), t, sustain);
-  glideBack(bodyLfo.frequency, at((voice) => voice.bodyRate), t, sustain);
-  glideBack(bodyDepth.gain, at((voice) => voice.bodyDepth), t, sustain);
-  src.connect(delay);
-  src.connect(pick);
-  delay.connect(tone);
-  tone.connect(fb);
-  fb.connect(delay);
-  delay.connect(color);
-  pick.connect(color);
-  color.connect(body);
-  body.connect(amp);
-  body.connect(air);
-  air.connect(early);
-  early.connect(wet);
-  early.connect(echo);
-  echo.connect(echoGain);
-  echoGain.connect(wet);
-  echo.connect(late);
-  late.connect(lateGain);
-  lateGain.connect(wet);
-  wet.connect(amp);
-  twin.connect(twinGain);
-  twinGain.connect(amp);
-  amp.connect(ctx.destination);
-  lfo.connect(depth);
-  depth.connect(delay.delayTime);
-  colorLfo.connect(colorDepth);
-  colorDepth.connect(color.frequency);
-  bodyLfo.connect(bodyDepth);
-  bodyDepth.connect(body.gain);
-  src.start(t);
-  lfo.start(t);
-  colorLfo.start(t);
-  bodyLfo.start(t);
-  twin.start(t);
-  src.stop(t + period * 3);
-  lfo.stop(t + sustain + 0.05);
-  colorLfo.stop(t + sustain + 0.05);
-  bodyLfo.stop(t + sustain + 0.05);
-  twin.stop(t + sustain + 0.05);
+  if (!ear) return;
+  ear.liquid.close();
+  window.setTimeout(() => void ear.ctx.close().catch(() => {}), 200);
 }
 
 function openGl(canvas: HTMLCanvasElement) {
@@ -449,29 +245,6 @@ function trailLength(points: { x: number; y: number }[]) {
     total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
   }
   return total;
-}
-
-function resampleTrail(points: { x: number; y: number }[], maxCount: number) {
-  if (points.length <= 1) return points.slice(0, 1);
-  const dist = [0];
-  for (let i = 1; i < points.length; i++) {
-    dist.push(dist[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
-  }
-  const total = dist[dist.length - 1] ?? 0;
-  if (total < 1e-4) return [points[points.length - 1]];
-  const count = Math.min(maxCount, Math.max(2, Math.ceil(total / 0.01)));
-  const out: { x: number; y: number }[] = [];
-  for (let k = 0; k < count; k++) {
-    const d = (total * k) / (count - 1);
-    let i = 1;
-    while (i < dist.length - 1 && dist[i] < d) i += 1;
-    const span = Math.max(1e-6, dist[i] - dist[i - 1]);
-    const t = (d - dist[i - 1]) / span;
-    const a = points[i - 1];
-    const b = points[i];
-    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-  }
-  return out;
 }
 
 export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
@@ -540,11 +313,15 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     ? (() => {
         const t = gl.createTexture()!;
         gl.bindTexture(gl.TEXTURE_2D, t);
-        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 2);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
         const f = gl.createFramebuffer()!;
         gl.bindFramebuffer(gl.FRAMEBUFFER, f);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-        return { t, f, pix: new Uint8Array(8) };
+        const pbo = gl.createBuffer()!;
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, 4, gl.STREAM_READ);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        return { t, f, pbo, pix: new Uint8Array(4), fence: null as WebGLSync | null };
       })()
     : null;
   let read = 0,
@@ -590,6 +367,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
       }, 520),
     };
     wakeSound();
+    if (awake()) sound!.liquid.press(p.x * 2 - 1);
     try {
       surface.setPointerCapture(e.pointerId);
     } catch {
@@ -629,7 +407,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (see) ghost = drawn;
     if (skip) return;
     wakeSound();
-    strike(resampleTrail(drawn, 48), trailLength(drawn));
+    if (awake()) sound!.liquid.release(trailLength(drawn));
   };
   surface.style.touchAction = "none";
   surface.addEventListener("pointerdown", down);
@@ -685,51 +463,71 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (sound && sound.ctx.state !== "running") sound.ctx.resume().catch(() => {});
   }
 
-  const pathBuf = new Float32Array(48 * 2);
+  // 止まっている間に鳴らすと、動き出した瞬間にまとめて鳴ってしまう
+  const awake = () => sound?.ctx.state === "running";
+  const hush = () => {
+    if (document.hidden) sound?.ctx.suspend().catch(() => {});
+  };
+  document.addEventListener("visibilitychange", hush);
 
-  function sampleShape(level: number, pts: { x: number; y: number }[]) {
-    if (!probe || !ear) return false;
-    const n = Math.min(48, Math.max(1, pts.length));
-    pathBuf.fill(0);
+  const pathBuf = new Float32Array(48 * 2);
+  let violet = 0.5,
+    looked = 0;
+
+  // 指のまわりの色を読む。指のすぐ下の液は一緒に動くので、その外側の輪を見る。
+  // 結果は次のフレーム以降に受け取り、描画を待たせない
+  function lookColor(now: number, pts: { x: number; y: number }[]) {
+    if (!probe || !ear) return;
+    if (ear.fence) {
+      const state = gl!.clientWaitSync(ear.fence, 0, 0);
+      if (state === gl!.TIMEOUT_EXPIRED) return;
+      gl!.deleteSync(ear.fence);
+      ear.fence = null;
+      if (state !== gl!.WAIT_FAILED) {
+        gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, ear.pbo);
+        gl!.getBufferSubData(gl!.PIXEL_PACK_BUFFER, 0, ear.pix);
+        gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, null);
+        violet = ear.pix[0] / 255;
+      }
+    }
+    if (!pts.length || now - looked < 50) return;
+    looked = now;
+    const n = Math.min(48, pts.length);
     for (let i = 0; i < n; i++) {
       pathBuf[i * 2] = pts[i].x;
       pathBuf[i * 2 + 1] = pts[i].y;
     }
     gl!.useProgram(probe.prog);
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, ear.f);
-    gl!.viewport(0, 0, 1, 2);
-    gl!.activeTexture(gl!.TEXTURE0);
-    gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
+    gl!.viewport(0, 0, 1, 1);
     gl!.uniform1i(probe.loc("uTex"), 0);
-    gl!.uniform1f(probe.loc("uLevel"), level);
+    gl!.uniform1f(probe.loc("uLevel"), shown);
     gl!.uniform2fv(probe.loc("uPath[0]"), pathBuf);
     gl!.uniform1i(probe.loc("uCount"), n);
     gl!.uniform1f(probe.loc("uRadius"), EAR_SPAN);
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
-    gl!.readPixels(0, 0, 1, 2, gl!.RGBA, gl!.UNSIGNED_BYTE, ear.pix);
-    return true;
+    gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, ear.pbo);
+    gl!.bufferData(gl!.PIXEL_PACK_BUFFER, 4, gl!.STREAM_READ);
+    gl!.readPixels(0, 0, 1, 1, gl!.RGBA, gl!.UNSIGNED_BYTE, 0);
+    gl!.bindBuffer(gl!.PIXEL_PACK_BUFFER, null);
+    ear.fence = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl!.flush();
   }
 
-  function strike(pts: { x: number; y: number }[], travel: number) {
-    if (!sound) return;
-    const fallback: Shape = { length: 0.4, fold: 0.35, aim: 0.5, violet: 0.5 };
-    const n = pts.length;
-    const cuts =
-      n < 6
-        ? [pts, pts, pts]
-        : [pts.slice(0, Math.floor(n / 3)), pts.slice(Math.floor(n / 3), Math.floor((2 * n) / 3)), pts.slice(Math.floor((2 * n) / 3))];
-    const parts = cuts.map((cut) => {
-      try {
-        const piece = cut.length >= 2 ? cut : [cut[0] ?? pts[0] ?? { x: 0.5, y: 0.5 }, cut[0] ?? pts[0] ?? { x: 0.5, y: 0.5 }];
-        if (sampleShape(shown, piece) && ear && ear.pix[3] > 0) {
-          return { length: ear.pix[0] / 255, fold: ear.pix[1] / 255, aim: ear.pix[2] / 255, violet: ear.pix[4] / 255 };
-        }
-      } catch {
-        /* 読めなければ中間の形として鳴らす */
-      }
-      return fallback;
-    });
-    blip(sound.ctx, parts, travel);
+  // 液の動きを、そのまま泡の音へ渡す
+  function voice(now: number, dt: number) {
+    if (!awake()) return;
+    const touching = [...fingers.values()];
+    lookColor(
+      now,
+      touching.map((f) => ({ x: f.x, y: f.y })),
+    );
+    const speed = Math.max(0, ...touching.map((f) => Math.hypot(f.vx, f.vy)));
+    const x = touching.length ? touching.reduce((sum, f) => sum + f.x, 0) / touching.length : 0.5;
+    sound!.liquid.flow(
+      { speed, violet, level: Math.min(1, shown), pan: x * 2 - 1, touching: touching.length > 0 },
+      dt,
+    );
   }
 
   function paintEar(now: number) {
@@ -892,6 +690,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     }
     gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
     gl!.generateMipmap(gl!.TEXTURE_2D);
+    voice(now, dt);
 
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(2, Math.round(canvas.clientWidth * ratio)),
@@ -900,6 +699,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
       canvas.width = w;
       canvas.height = h;
     }
+    gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
     gl!.useProgram(draw!.prog);
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
     gl!.viewport(0, 0, w, h);
@@ -922,6 +722,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (hold) clearTimeout(hold.timer);
     surface.classList.remove("ear");
     veil.remove();
+    document.removeEventListener("visibilitychange", hush);
     closeEar(sound);
     surface.removeEventListener("pointerdown", down);
     surface.removeEventListener("pointermove", move);
@@ -939,6 +740,8 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (ear) {
       gl.deleteTexture(ear.t);
       gl.deleteFramebuffer(ear.f);
+      gl.deleteBuffer(ear.pbo);
+      if (ear.fence) gl.deleteSync(ear.fence);
     }
   };
 }
