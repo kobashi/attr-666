@@ -218,6 +218,11 @@ function closeEar(ear: Ear | null) {
 
 type Shape = { length: number; fold: number; aim: number; violet: number };
 
+const RATIO = [1, 1.01, 16 / 15, 5 / 4, 3 / 2, 2];
+const TWIN = [0.001, 0.045, 0.07, 0.075, 0.08, 0.05];
+const SPACE = [0.001, 0.045, 0.07, 0.1, 0.13, 0.16];
+const EARLY = [0.02, 0.024, 0.028, 0.032, 0.036, 0.04];
+
 function partVoice(shape: Shape, span: number) {
   const period = 1 / (220 * 2 ** (shape.length * 1.45));
   const gold = 1 - shape.violet;
@@ -226,21 +231,26 @@ function partVoice(shape: Shape, span: number) {
   const v = 1 - g;
   const fast = 14 + shape.fold * 4;
   const center = 1400 + g * 3800;
+  const step = Math.max(0, Math.min(5, g < 0.5 ? Math.round(g * 4) : 3 + Math.round((g - 0.5) * 4)));
   return {
     period,
     cut: 1500 + g * (800 + shape.fold * 2600),
     center,
     colorQ: 0.7 + v * 0.8,
     colorRate: 0.5 + g * 6.2,
-    colorDepth: center * (0.12 + v * 0.18),
+    colorDepth: center * (0.03 + v * 0.02),
     bodyHz: 520 + g * 2000,
     bodyQ: 0.9 + g * 2.2,
     bodyGain: 5 + v * 3,
     bodyRate: 0.45 + v * 2.4,
-    bodyDepth: 2 + v * 3,
+    bodyDepth: 0.4 + v * 0.5,
     vibRate: fast + (0.5 - fast) * span,
-    vibDepth: period * shape.aim * 0.16,
+    vibDepth: period * shape.aim * 0.05,
     pick: 0.26 + g * 0.2 + shape.fold * 0.12,
+    twinHz: (1 / period) * RATIO[step],
+    twinGain: TWIN[step],
+    space: SPACE[step],
+    early: EARLY[step],
   };
 }
 
@@ -248,6 +258,12 @@ function glide(param: AudioParam, values: number[], t: number, sustain: number) 
   param.setValueAtTime(values[0], t);
   param.linearRampToValueAtTime(values[1], t + sustain * 0.5);
   param.linearRampToValueAtTime(values[2], t + sustain);
+}
+
+function hold(param: AudioParam, values: number[], t: number, sustain: number) {
+  param.setValueAtTime(values[0], t);
+  param.setValueAtTime(values[1], t + sustain * 0.5);
+  param.setValueAtTime(values[2], t + sustain);
 }
 
 function glideBack(param: AudioParam, values: number[], t: number, sustain: number) {
@@ -283,6 +299,15 @@ function blip(ctx: AudioContext, parts: Shape[], travel: number) {
   const body = ctx.createBiquadFilter();
   const bodyLfo = ctx.createOscillator();
   const bodyDepth = ctx.createGain();
+  const twin = ctx.createOscillator();
+  const twinGain = ctx.createGain();
+  const wet = ctx.createGain();
+  const early = ctx.createDelay(0.05);
+  const echo = ctx.createDelay(0.2);
+  const echoGain = ctx.createGain();
+  const late = ctx.createDelay(0.3);
+  const lateGain = ctx.createGain();
+  const air = ctx.createBiquadFilter();
   const loop = Math.min(0.972, 0.86 + u * 0.11);
   const at = (pickOne: (voice: ReturnType<typeof partVoice>) => number) => voices.map(pickOne);
   src.buffer = buf;
@@ -293,6 +318,17 @@ function blip(ctx: AudioContext, parts: Shape[], travel: number) {
   lfo.type = "sine";
   colorLfo.type = "sine";
   bodyLfo.type = "sine";
+  twin.type = "sine";
+  air.type = "highpass";
+  air.frequency.value = 480;
+  echo.delayTime.value = 0.12;
+  echoGain.gain.value = 0.4;
+  late.delayTime.value = 0.16;
+  lateGain.gain.value = 0.16;
+  hold(twin.frequency, at((voice) => voice.twinHz), t, sustain);
+  hold(twinGain.gain, at((voice) => voice.twinGain), t, sustain);
+  hold(wet.gain, at((voice) => voice.space), t, sustain);
+  hold(early.delayTime, at((voice) => voice.early), t, sustain);
   glide(delay.delayTime, at((voice) => voice.period), t, sustain);
   glide(tone.frequency, at((voice) => voice.cut), t, sustain);
   fb.gain.setValueAtTime(loop, t);
@@ -323,6 +359,18 @@ function blip(ctx: AudioContext, parts: Shape[], travel: number) {
   pick.connect(color);
   color.connect(body);
   body.connect(amp);
+  body.connect(air);
+  air.connect(early);
+  early.connect(wet);
+  early.connect(echo);
+  echo.connect(echoGain);
+  echoGain.connect(wet);
+  echo.connect(late);
+  late.connect(lateGain);
+  lateGain.connect(wet);
+  wet.connect(amp);
+  twin.connect(twinGain);
+  twinGain.connect(amp);
   amp.connect(ctx.destination);
   lfo.connect(depth);
   depth.connect(delay.delayTime);
@@ -334,10 +382,12 @@ function blip(ctx: AudioContext, parts: Shape[], travel: number) {
   lfo.start(t);
   colorLfo.start(t);
   bodyLfo.start(t);
+  twin.start(t);
   src.stop(t + period * 3);
   lfo.stop(t + sustain + 0.05);
   colorLfo.stop(t + sustain + 0.05);
   bodyLfo.stop(t + sustain + 0.05);
+  twin.stop(t + sustain + 0.05);
 }
 
 function openGl(canvas: HTMLCanvasElement) {
