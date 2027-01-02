@@ -2168,6 +2168,12 @@ function askedForDark(cards: CardIn[]) {
   return cards.some((card) => /夜|闇/.test(`${card.name}${card.cat}`));
 }
 
+function styleLock(style: string) {
+  if (style === "90年代セル") return "Rendering lock: two flat colors, one hard shadow, one eye highlight. No gradient and no gloss.";
+  if (style === "現代アニメ") return "Rendering lock: thin line, hair gradient, several eye highlights, a slight sheen.";
+  return "";
+}
+
 function detailLine(detail: string) {
   if (detail === "dense") return "More surface detail than a normal illustration.";
   if (detail === "calm") return "Less detail than a normal illustration. Broad shapes.";
@@ -2177,8 +2183,8 @@ function detailLine(detail: string) {
 
 function styleHint(style: string) {
   const known: Record<string, string> = {
-    現代アニメ: "TV anime cel. Clean line, flat shadow shapes, small nose and mouth, large reflective eyes. Not thick paint, and not a Western cartoon.",
-    "90年代セル": "1990s cel. Hard-edged shadow, few colors, a slightly thick line, simple highlights. Not a modern glossy anime face.",
+    現代アニメ: "Current TV anime. A thin tapered line. Hair is a soft gradient with several small highlights. Eyes are large, with layered catches. Skin has a slight sheen. Shadow is one clean shape plus a thin rim light. Not a 1990s two-tone cel, and not thick ink.",
+    "90年代セル": "1990s television cel. Two flat tones only: a base color and one hard-edged shadow. One thick even ink line. Each eye has a single hard white highlight, not stacked catches. No gradient, no rim light, no glossy skin, no airbrush. Few colors. Not a modern digital anime face.",
     少年誌のインク: "Weekly shonen ink. Strong contour, hard shadow or tone, an angular face. Not soft shoujo, and not painterly.",
     少女漫画: "Shoujo manga. Fine decorative line, large patterned eyes, open space, delicate hair. Not shonen ink, and not a thick cartoon outline.",
     厚塗り: "Thick digital paint. Soft edges, layered color, light modeled by paint. Not flat cel bands.",
@@ -2491,6 +2497,7 @@ function promptFor(
     detailLine(detail),
     redirect,
     bodyLine(cards),
+    styleLock(style),
     fillerLine,
     keepLine(face, extras.coord, extras.accessory, extras.gear, pose),
     "Negative prompt:",
