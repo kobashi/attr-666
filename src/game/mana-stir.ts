@@ -4,6 +4,8 @@
  * 色は phase（0=金, 1=紫）一枚だけで持ち、毎フレーム境界を立て直す。
  * 比重の差も色を直接いじらず、流れにする。金が沈むと、押しのけられた紫が脇から上がる。
  */
+import { makeLiquidSound } from "./liquid-sound";
+
 type StirOptions = { isFull: () => boolean; levelOf: () => number };
 
 export const STIR = {
@@ -200,20 +202,23 @@ void main(){
   o = gl_FragCoord.y < 1. ? vec4(length01, fold01, aim, 1.) : vec4(violet, 0., 0., 1.);
 }`;
 
-type Ear = { ctx: AudioContext };
+type Ear = { ctx: AudioContext; liquid: ReturnType<typeof makeLiquidSound> };
 
 function openEar(): Ear | null {
   const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
   try {
-    return { ctx: new Ctx() };
+    const ctx = new Ctx();
+    return { ctx, liquid: makeLiquidSound(ctx) };
   } catch {
     return null;
   }
 }
 
 function closeEar(ear: Ear | null) {
-  ear?.ctx.close().catch(() => {});
+  if (!ear) return;
+  ear.liquid.close();
+  window.setTimeout(() => void ear.ctx.close().catch(() => {}), 200);
 }
 
 type Shape = { length: number; fold: number; aim: number; violet: number };
@@ -587,9 +592,24 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
         hold.toggled = true;
         surface.classList.toggle("ear", see);
         if (!see) ghost = [];
+        const finger = fingers.get(e.pointerId);
+        const drawn = finger?.trail.length ? finger.trail.slice() : [{ x: p.x, y: p.y }];
+        wakeSound();
+        const play = () => strike(resampleTrail(drawn, 48), trailLength(drawn));
+        if (sound?.ctx.state === "running") play();
+        else void sound?.ctx.resume().then(() => {
+          if (sound?.ctx.state === "running") play();
+        });
       }, 520),
     };
     wakeSound();
+    const splash = () => {
+      if (fingers.has(e.pointerId)) sound?.liquid.press(p.x * 2 - 1);
+    };
+    if (sound?.ctx.state === "running") splash();
+    else void sound?.ctx.resume().then(() => {
+      if (sound?.ctx.state === "running") splash();
+    });
     try {
       surface.setPointerCapture(e.pointerId);
     } catch {
@@ -620,16 +640,14 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     const last = trail[trail.length - 1];
     if (end && (!last || Math.hypot(end.x - last.x, end.y - last.y) > 0.004)) trail.push(end);
     const drawn = trail.length ? trail : [{ x: finger.x, y: finger.y }];
-    const skip = hold?.id === e.pointerId && hold.toggled && trailLength(drawn) < 0.05;
     if (hold?.id === e.pointerId) {
       clearTimeout(hold.timer);
       hold = null;
     }
     fingers.delete(e.pointerId);
     if (see) ghost = drawn;
-    if (skip) return;
     wakeSound();
-    strike(resampleTrail(drawn, 48), trailLength(drawn));
+    if (sound?.ctx.state === "running") sound.liquid.release(trailLength(drawn));
   };
   surface.style.touchAction = "none";
   surface.addEventListener("pointerdown", down);
@@ -685,7 +703,29 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (sound && sound.ctx.state !== "running") sound.ctx.resume().catch(() => {});
   }
 
+  const hush = () => {
+    if (document.hidden) sound?.ctx.suspend().catch(() => {});
+  };
+  document.addEventListener("visibilitychange", hush);
+
   const pathBuf = new Float32Array(48 * 2);
+  let violet = 0.5;
+  let looked = 0;
+
+  function voice(now: number, dt: number) {
+    if (!sound || sound.ctx.state !== "running") return;
+    const touching = [...fingers.values()];
+    if (touching.length && now - looked > 50) {
+      looked = now;
+      const pts = touching.flatMap((finger) => finger.trail.slice(-8));
+      if (sampleShape(shown, pts.length ? pts : touching.map((finger) => ({ x: finger.x, y: finger.y }))) && ear) {
+        violet = ear.pix[4] / 255;
+      }
+    }
+    const speed = Math.max(0, ...touching.map((finger) => Math.hypot(finger.vx, finger.vy)));
+    const x = touching.length ? touching.reduce((sum, finger) => sum + finger.x, 0) / touching.length : 0.5;
+    sound.liquid.flow({ speed, violet, level: Math.min(1, shown), pan: x * 2 - 1, touching: touching.length > 0 }, dt);
+  }
 
   function sampleShape(level: number, pts: { x: number; y: number }[]) {
     if (!probe || !ear) return false;
@@ -892,6 +932,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     }
     gl!.bindTexture(gl!.TEXTURE_2D, tex[read].t);
     gl!.generateMipmap(gl!.TEXTURE_2D);
+    voice(now, dt);
 
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(2, Math.round(canvas.clientWidth * ratio)),
@@ -922,6 +963,7 @@ export function mountManaStir(canvas: HTMLCanvasElement, options: StirOptions) {
     if (hold) clearTimeout(hold.timer);
     surface.classList.remove("ear");
     veil.remove();
+    document.removeEventListener("visibilitychange", hush);
     closeEar(sound);
     surface.removeEventListener("pointerdown", down);
     surface.removeEventListener("pointermove", move);
